@@ -9,8 +9,12 @@ const ANTIGRAVITY = "iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAYAAABV7bNHAAAABGdBTUEAALG
 
 const drawn = (box: string, color: string, path: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" width="72" height="72"><path fill="${color}" d="${path}"/></svg>`;
 
+// A plain plug, for a server the user points Sidekick at. Not a company's mark.
+const CUSTOM = "M7 2h2v5h6V2h2v5h1a3 3 0 0 1 3 3v2h-2v8a5 5 0 0 1-4 4.9V30h-2v-5.1A5 5 0 0 1 5 20v-8H3v-2a3 3 0 0 1 3-3h1V2zm0 10v8a3 3 0 0 0 6 0v-8H7z";
+
 export function logoOf(id: Id, dark: boolean): string {
   if (id === "antigravity") return `data:image/png;base64,${ANTIGRAVITY}`;
   if (id === "claude") return svg("claude", () => drawn("-0.5 0 257 257", "#d97757", CLAUDE));
+  if (id === "openai") return svg(`custom ${dark}`, () => drawn("0 0 24 32", dark ? "#d0d0d0" : "#3a3a3a", CUSTOM));
   return svg(`openai ${dark}`, () => drawn("-2 0 260 260", dark ? "#ffffff" : "#000000", OPENAI));
 }

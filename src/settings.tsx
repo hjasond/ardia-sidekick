@@ -1,9 +1,10 @@
 /** @jsxImportSource ./size */
-import { Animated, Icon } from "ardia/widgets";
+import { Animated, Icon, TextInput } from "ardia/widgets";
 import { writeText } from "ardia/clipboard";
 import { open } from "ardia/tabs";
 import { dark as isDark } from "./look";
-import { check, flip, isShown, keyOf, setUp, showSettings, signIn, signedIn, stopSigning } from "./accounts";
+import { check, flip, isShown, keyOf, learn, setUp, showSettings, signIn, signedIn, stopSigning } from "./accounts";
+import { keyOf as readKey, listModels, read as readEndpoint, save as saveEndpoint } from "./endpoint";
 import { after } from "./after";
 import { change, effortOf, modelOf, onChatPage, setUsual, state, toggleCareful, toggleSkill } from "./chat";
 import { CLI_OFF, cli, watchCli } from "./drive";
@@ -55,8 +56,74 @@ function again(id: Id): void {
   });
 }
 
+const custom = { baseUrl: "", key: "", model: "", note: "", busy: "", hasKey: false };
+async function fillCustom(): Promise<void> {
+  const kept = await readEndpoint();
+  custom.baseUrl = kept.baseUrl;
+  custom.model = kept.model;
+  custom.key = "";
+  custom.hasKey = !!(await readKey());
+  custom.note = "";
+}
+
+async function keepCustom(): Promise<void> {
+  custom.busy = "Saving…";
+  custom.note = "";
+  change({});
+  try {
+    await saveEndpoint({ baseUrl: custom.baseUrl, model: custom.model, apiKey: custom.key ? custom.key : undefined });
+    custom.key = "";
+    custom.hasKey = !!(await readKey());
+    await check("openai", true);
+    custom.note = signedIn("openai") ? "Ready." : state.accounts.openai?.problem || "Saved.";
+  } catch (error) {
+    custom.note = error instanceof Error ? error.message : String(error);
+  }
+  custom.busy = "";
+  change({});
+}
+
+async function loadCustom(): Promise<void> {
+  custom.busy = "Loading…";
+  custom.note = "";
+  change({});
+  try {
+    const models = await listModels(custom.baseUrl, custom.key || (await readKey()));
+    if (models.length) {
+      learn("openai", models);
+      if (!custom.model) custom.model = models[0].id;
+      custom.note = models.length === 1 ? "1 model." : `${models.length} models.`;
+    } else custom.note = "The server didn't list models. Type the model name yourself.";
+  } catch (error) {
+    custom.note = error instanceof Error ? error.message : "The server didn't list models. Type the model name yourself.";
+  }
+  custom.busy = "";
+  change({});
+}
+
+function Box(props: { value: string; placeholder: string; secret?: boolean; onChange: (value: string) => void }) {
+  return <TextInput class="w-full h-[28px] px-[10px] rounded-[8px] border-0 bg-foreground/6 text-[13px] leading-[16px] text-foreground" placeholder={props.placeholder} value={props.value} onChange={props.onChange} />;
+}
+
+function Custom() {
+  return (
+    <div class="flex flex-col gap-[8px] w-full pl-[44px] pr-[12px] pb-[12px]">
+      <Note text="A server that speaks the OpenAI API. The address and model stay on this Mac. An API key, if you need one, goes in the Keychain." />
+      <Box value={custom.baseUrl} placeholder="http://localhost:11434/v1" onChange={(baseUrl) => ((custom.baseUrl = baseUrl), change({}))} />
+      <Box value={custom.key} placeholder={custom.hasKey ? "API key saved in the Keychain" : "API key, if the server wants one"} secret onChange={(key) => ((custom.key = key), change({}))} />
+      <Box value={custom.model} placeholder="Model name" onChange={(model) => ((custom.model = model), change({}))} />
+      {custom.note ? <Note text={custom.note} /> : null}
+      <div class="flex flex-row flex-wrap items-center gap-[8px] w-full">
+        <PushButton text={custom.busy === "Loading…" ? "Loading…" : "Load models"} onPress={() => void loadCustom()} />
+        <PushButton text={custom.busy === "Saving…" ? "Checking…" : "Check"} strong onPress={() => void keepCustom()} />
+      </div>
+    </div>
+  );
+}
+
 function Setup(props: { of: Provider; account: Account }) {
   const { of, account } = props;
+  if (of.id === "openai") return <Custom />;
   const missing = account.state === "missing";
   return (
     <div class="flex flex-col gap-[8px] w-full pl-[44px] pr-[12px] pb-[12px]">
@@ -80,7 +147,7 @@ function standing(of: Provider, account: Account): string {
   if (account.problem) return account.problem;
   if (account.state === "checking") return "Checking…";
   if (account.state === "missing") return "Not on this Mac yet";
-  if (account.state === "out") return "Not signed in";
+  if (account.state === "out") return of.id === "openai" ? "Not set up yet" : "Not signed in";
   return account.who || "Signed in";
 }
 
@@ -153,14 +220,15 @@ function Person(props: { of: Provider; first: boolean; wide?: boolean }) {
   const { of } = props;
   const account: Account = state.accounts[of.id] ?? { state: "checking", who: "", plan: "", problem: "", at: 0 };
   const signing = state.signing === of.id;
-  const hasSetup = account.state === "missing" || (of.id === "claude" && account.state === "out");
+  const hasSetup = account.state === "missing" || (of.id === "claude" && account.state === "out") || of.id === "openai";
   const wide = state.setup === of.id && hasSetup;
   const setUp = () => change({ setup: wide ? null : of.id });
   const act = () => {
     if (signing) return <PushButton text="Cancel" onPress={stopSigning} />;
     if (account.state === "missing") return <PushButton text={wide ? "Close" : "Set Up"} onPress={setUp} />;
-    if (account.state === "out") return <PushButton text={wide ? "Close" : "Sign In"} onPress={of.id === "claude" ? setUp : () => void signIn(of.id)} />;
+    if (account.state === "out") return <PushButton text={wide ? "Close" : of.id === "openai" ? "Set Up" : "Sign In"} onPress={of.id === "claude" || of.id === "openai" ? setUp : () => void signIn(of.id)} />;
     if (account.state === "broken") return <PushButton text="Try Again" onPress={() => void check(of.id, true)} />;
+    if (of.id === "openai") return <PushButton text={wide ? "Close" : "Change"} onPress={setUp} />;
     return null;
   };
   const named = account.state === "in" && !signing && !account.problem && account.who.includes("@");
@@ -257,12 +325,14 @@ function Models(props: { of: Provider; named: boolean; first: boolean }) {
 
 export function openSettings(): void {
   showSettings();
+  void fillCustom().then(() => change({}));
   void refreshSkills(true).then((changed) => changed && change({}));
   if (!state.keys) takeKeys();
 }
 
 export function openSetup(id: Id): void {
   setUp(id);
+  if (id === "openai") void fillCustom().then(() => change({}));
   if (!state.keys) takeKeys();
 }
 

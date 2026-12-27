@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const wanted = process.argv.slice(2);
 const live = wanted.includes("--live");
 const only = wanted.filter((word) => !word.startsWith("--"));
-const FREE = ["care", "review", "flow", "names", "restart", "drive", "providers", "look", "branch", "md", "draw", "select", "size", "fixes", "private", "storage", "optimize", "skills", "folder", "weigh", "spare"];
+const FREE = ["care", "review", "flow", "names", "restart", "drive", "providers", "look", "branch", "md", "draw", "select", "size", "fixes", "private", "storage", "optimize", "skills", "folder", "weigh", "spare", "openai"];
 const LIVE = {
   page: [""],
   act: ["suite", "feed", "hands", "allow", "deny", "trap", "secret", "see", "switch", "left", "go", "video"],
@@ -35,6 +35,7 @@ function start(program, args, env = {}) {
 
 async function build(name, folder = here) {
   const hosts = ["process", "tabs", "storage", "fs", "clipboard", "shortcuts", "chrome", "cdp", "theme"].map((part) => `--alias:ardia/${part}=${join(here, "host.ts")}`);
+  hosts.push(`--alias:ardia/net=${join(here, "net.ts")}`, `--alias:ardia/secrets=${join(here, "secrets.ts")}`);
   const file = join(room, `${name}.mjs`);
   const { code, out } = await start(esbuild, [
     join(folder, `${name}.test.ts`), "--bundle", "--platform=node", "--format=esm", "--jsx=automatic", "--jsx-import-source=ardia/ui", "--log-level=error", `--outfile=${file}`,

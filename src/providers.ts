@@ -1,7 +1,7 @@
-// Who can answer: Claude Code, Codex and Antigravity, each through its own program on this Mac and its own sign-in.
-// This plugin never sees a password or a key: it only asks those programs whether somebody is signed in.
-
-export type Id = "claude" | "codex" | "antigravity";
+// Who can answer: Claude Code, Codex and Antigravity, each through its own program on this Mac and its own sign-in,
+// or a custom OpenAI-compatible server. This plugin never sees a password. An optional API key for that server
+// is kept in the Keychain, never in plugin storage.
+export type Id = "claude" | "codex" | "antigravity" | "openai";
 export type Model = { id: string; name: string; full: string; about: string; efforts: string[]; usual: string; older: boolean };
 export type Account = { state: "checking" | "missing" | "out" | "in" | "broken"; who: string; plan: string; problem: string; at: number };
 export type Provider = { id: Id; name: string; program: string; site: string; install: string; signIn: string; guide: string; less: string; trial?: boolean };
@@ -38,6 +38,16 @@ export const PROVIDERS: Provider[] = [
     guide: "https://antigravity.google/docs/cli",
     less: "It answers about the page you’re on, but can’t open tabs, scroll or click.",
     trial: true,
+  },
+  {
+    id: "openai",
+    name: "Custom API",
+    program: "",
+    site: "",
+    install: "",
+    signIn: "",
+    guide: "",
+    less: "A server that speaks the OpenAI API, such as Ollama, LM Studio, vLLM or a gateway.",
   },
 ];
 export const provider = (id: Id): Provider => PROVIDERS.find((one) => one.id === id) ?? PROVIDERS[0];

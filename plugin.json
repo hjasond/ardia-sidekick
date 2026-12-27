@@ -12,6 +12,8 @@
       "agy",
       "ardia"
     ],
+    "net": ["an OpenAI-compatible server you choose, such as a local model server"],
+    "secrets": true,
     "fs": true,
     "storage": true,
     "theme": true,

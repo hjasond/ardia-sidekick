@@ -1,6 +1,6 @@
 # How Sidekick for Ardia works
 
-A chat with your own Claude Code beside the page, in Ardia's look. Codex and Antigravity can answer in it too.
+A chat with your own Claude Code beside the page, in Ardia's look. Codex and Antigravity can answer in it too, and so can a custom OpenAI-compatible server.
 
 - On a website, Cmd+E opens and closes it beside the page. Drag its left edge to resize it.
 - On Ardia's start page, Cmd+E swaps the address box for Claude's own box, and the chat then fills the page. Cmd+E again
@@ -86,14 +86,18 @@ A chat with your own Claude Code beside the page, in Ardia's look. Codex and Ant
   - An email address is a smudge until you click it, and again the next time. The smudge is drawn from the length alone (`src/smudge.ts`).
   - What is left of the Claude plan is read by a short run of Claude Code that starts no chat and keeps no record.
   - Every chat keeps its own model. A new one starts with the default, or with the last one used when there is none.
-- Three can answer (`src/providers.ts`), each through its own program on this Mac and its own sign-in (`src/accounts.ts`). This
-  plugin sees no password or key, and writes down only which ones are signed in and their models.
+- Four can answer (`src/providers.ts`). Claude Code, Codex and Antigravity each go through their own program on this Mac and
+  their own sign-in (`src/accounts.ts`). This plugin sees no password, and writes down only which ones are ready and their models.
+  A custom API key, if there is one, stays in the Keychain (`src/endpoint.ts`).
   - Claude Code (`src/claude.ts`). Its own list fills the menu, so new models appear by themselves.
   - Codex, through `codex app-server` (`src/codex.ts`). It gets the same page tools as Claude, asked in the same way. Its
     shell, file tools, plugins and own MCP servers are off, and anything else it asks to do is declined.
   - Antigravity, through `agy acp` (`src/antigravity.ts`), the way Google's terms allow: its program runs unchanged and signs in by
     itself. It answers about pages but can't use the page tools. It runs in its own sandbox, every permission it asks for is
     refused, and an answer is stopped as soon as it runs a command or changes a file. Not in private windows: it always keeps a record.
+  - Custom API (`src/openai.ts`) talks to a server you choose over `ardia/net`. It uses the same page tools as Claude, asked
+    in the same way. The chat keeps no session of its own, so each question carries the story so far. A picture from `see_page`
+    goes in a later user message, because many of these servers refuse images in a tool result.
   - Changing who answers in the middle of a chat sends the chat so far along with the next question.
   - Codex's page tools (`dynamicTools`) are still marked experimental by OpenAI, so a later Codex can change them.
 - While it's open it sees the page in front and the text you highlight there. Nothing is sent to Claude

@@ -1,6 +1,7 @@
 import type { Call, StreamEvent } from "./claude";
 
-// One running program that answers a chat. Each of the three speaks its own language; the chat only knows this.
+// One running program that answers a chat. Each speaks its own language; the chat only knows this.
+// A custom API has no program: the chat talks to it through the local hooks on the same object.
 export type Wanted = { session: string; model: string; effort: string; folder: string; private: boolean; skills?: string };
 export type Link = {
   program: string;

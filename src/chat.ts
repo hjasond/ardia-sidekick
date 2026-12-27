@@ -10,8 +10,11 @@ import type { Timer } from "./after";
 import type { Ask, Site } from "./act";
 import { forgetThread, learn, recall, settle, signedIn } from "./accounts";
 import { antigravityLink } from "./antigravity";
+import { keyOf, read as readEndpoint } from "./endpoint";
+import { openaiLink } from "./openai";
+import type { Local } from "./openai";
 import { ASK, FOLDER, LineSplitter, claudeLink, inWords, lostSession, plainAnswer, promptFor, skillBlock, wantsPicture } from "./claude";
-import type { Call, Page, Sent } from "./claude";
+import type { Call, Page, Sent, StreamEvent } from "./claude";
 import { addresses } from "./weigh";
 import { codexLimits, codexLink } from "./codex";
 import type { Link, Wanted } from "./link";
@@ -63,7 +66,7 @@ export type Tab = { id: string; url: string; title: string; favicon: string | nu
 type Output = { id: number; stream: "stdout" | "stderr"; data: string };
 type Exited = { id: number; code: number | null; signal: number | null };
 type Run = { others: Map<string, Suite>; held: Set<string>; heldKey: string; heldAt: number; chat: Chat; reply: Message; asked: string; home: string | null; ring: Promise<unknown> | null; suite: Suite; tab: string | null; cut: boolean; free: () => void; still: Promise<string | null>; asking: Ask | null; helper: Helper | null; ask: () => Promise<{ text: string; picture: string | null }>; stopped: boolean; seen: string; retried: boolean; blocks: number[] };
-type Helper = { link: Link; by: Id; chat: Chat; key: string; pid: number; dead: boolean; run: Run | null; stderr: string; splitter: LineSplitter; rest: Timer | null; ready: Promise<void>; tools: Promise<void>; naming: boolean; named: number };
+type Helper = { link: Link; local: Local | null; by: Id; chat: Chat; key: string; skills: string; pid: number; dead: boolean; run: Run | null; stderr: string; splitter: LineSplitter; rest: Timer | null; ready: Promise<void>; tools: Promise<void>; naming: boolean; named: number };
 type Asked = { page: Page | null; tab: string | null; highlight: string; added: Added[] };
 // What a chat tab keeps for itself, with what was typed but not sent.
 // `tab` is the one it is drawn in, if that is another one than in front.
@@ -191,7 +194,7 @@ const first: State = {
   bare: null,
   reading: false,
   accounts: {},
-  models: { claude: FIRST, codex: [], antigravity: [] },
+  models: { claude: FIRST, codex: [], antigravity: [], openai: [] },
   picks: {},
   others: {},
   settings: false,
@@ -651,6 +654,7 @@ function retire(helper: Helper): void {
   cancel(helper.rest);
   if (state.helpers.get(helper.chat.id) === helper) state.helpers.delete(helper.chat.id);
   if (helper.chat.private && helper.by === "claude") erase(helper.chat);
+  helper.local?.stop();
   if (helper.pid) kill(helper.pid, "term").catch(() => {});
 }
 
@@ -661,7 +665,7 @@ function rest(helper: Helper): void {
   });
 }
 
-const LINKS: { [id in Id]: (wanted: Wanted) => Link } = { claude: claudeLink, codex: codexLink, antigravity: antigravityLink };
+const LINKS: { [id in Id]: (wanted: Wanted) => Link } = { claude: claudeLink, codex: codexLink, antigravity: antigravityLink, openai: (wanted) => openaiLink(wanted, { baseUrl: "", model: wanted.model }) };
 
 function helperFor(chat: Chat): Helper {
   // By the time this runs you may be in another chat, with another model.
@@ -693,7 +697,7 @@ function helperFor(chat: Chat): Helper {
   chat.by = by;
   const { storageDir } = paths() as { storageDir: string };
   const link = LINKS[by]({ session: chat.session, model: modelOf(pick)?.full ?? pick.model, effort, folder: `${storageDir}/${FOLDER}`, private: secret, skills });
-  const helper: Helper = { link, by, chat, key, pid: 0, dead: false, run: null, stderr: "", splitter: new LineSplitter(), rest: null, ready: Promise.resolve(), tools: Promise.resolve(), naming: false, named: 0 };
+  const helper: Helper = { link, local: null, by, chat, key, skills, pid: 0, dead: false, run: null, stderr: "", splitter: new LineSplitter(), rest: null, ready: Promise.resolve(), tools: Promise.resolve(), naming: false, named: 0 };
   state.helpers.set(chat.id, helper);
   helper.ready = launch(helper);
   helper.ready.catch(() => {
@@ -710,6 +714,14 @@ async function launch(helper: Helper): Promise<void> {
   try {
     await mkdir(FOLDER, { recursive: true });
     if (helper.dead) return;
+    if (helper.by === "openai") {
+      const kept = await readEndpoint();
+      const local = openaiLink({ session: "", model: kept.model, effort: "", folder: "", private: helper.chat.private === true, skills: helper.skills }, { baseUrl: kept.baseUrl, model: kept.model, apiKey: await keyOf() });
+      helper.link = local;
+      helper.local = local;
+      local.start((events) => heard(helper, events));
+      return;
+    }
     const child = await startProgram(helper.link.program, helper.link.args, { cwd: FOLDER });
     helper.pid = child.id;
     if (helper.dead) {
@@ -950,7 +962,9 @@ function there(run: Run, id: string, suite: Suite, site: Site): Site {
 
 function answer(helper: Helper, call: Call): void {
   const reply = (result: unknown) => {
-    if (!helper.dead) write(helper.pid, helper.link.answer(call, result)).catch(() => {});
+    if (helper.dead) return;
+    if (helper.local) helper.local.result(call, result);
+    else write(helper.pid, helper.link.answer(call, result)).catch(() => {});
   };
   if (call.method !== "tools/call") return reply(plainAnswer(call));
   const run = helper.run;
@@ -1018,8 +1032,8 @@ function told(helper: Helper, id: string, data: unknown): void {
   soon();
 }
 
-function take(helper: Helper, line: string): void {
-  for (const event of helper.link.hear(line)) {
+function heard(helper: Helper, events: StreamEvent[]): void {
+  for (const event of events) {
     if (event.kind === "told") {
       told(helper, event.id, event.data);
       continue;
@@ -1075,6 +1089,10 @@ function take(helper: Helper, line: string): void {
   }
 }
 
+function take(helper: Helper, line: string): void {
+  heard(helper, helper.link.hear(line));
+}
+
 function hear(helper: Helper, event: Output): void {
   if (event.stream === "stderr") helper.stderr = (helper.stderr + event.data).slice(-4096);
   else for (const line of helper.splitter.push(event.data)) take(helper, line);
@@ -1128,8 +1146,11 @@ async function go(run: Run): Promise<void> {
     const [prompt] = await Promise.all([run.ask(), helper.ready]);
     if (run.stopped || run.helper !== helper) return;
     if (helper.dead) return fail(run, helper.stderr.trim() || `${provider(helper.by).name} stopped before it could answer.`);
-    const line = helper.link.ask(prompt.text, prompt.picture);
-    if (line) await write(helper.pid, line);
+    if (helper.local) helper.local.send(prompt.text, prompt.picture);
+    else {
+      const line = helper.link.ask(prompt.text, prompt.picture);
+      if (line) await write(helper.pid, line);
+    }
     nameChat(helper);
   } catch (error) {
     if (run.stopped || !state.runs.has(run.chat.id)) return;

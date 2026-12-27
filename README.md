@@ -3,7 +3,7 @@
 # Sidekick for Ardia
 
 **A side chat for the [Ardia browser](https://github.com/ardia-browser/ardia), answered by the AI subscription you already have.**<br>
-Claude, or Codex and Antigravity (both experimental).<br>
+Claude, or Codex and Antigravity (both experimental), or a custom OpenAI-compatible API.<br>
 Press ⌘E, ask about the page, get on with your day.
 
 [Install](#install) · [Let your agent install it](#let-your-agent-install-it) · [What it can reach](#what-it-can-reach) · [What's new](CHANGELOG.md)
@@ -68,7 +68,8 @@ You need:
 - [Claude Code](https://code.claude.com/docs/en/setup), signed in. Missing? Sidekick shows you how to get it.
 
 No Claude? [Codex](https://developers.openai.com/codex/cli) or [Antigravity](https://antigravity.google/docs/cli) can answer instead, but both
-are still [experimental](#good-to-know). Set one up in Sidekick's settings (the gear).
+are still [experimental](#good-to-know). You can also point Sidekick at a custom OpenAI-compatible API, such as a local
+Ollama, LM Studio, vLLM or LiteLLM server. Set one up in Sidekick's settings (the gear).
 
 ```bash
 git clone https://github.com/xorqq/ardia-sidekick ~/.config/ardia/plugins/ardia-sidekick
@@ -111,15 +112,17 @@ To remove it, turn it off in Settings › Plugins and move the folder `~/.config
 | --- | --- |
 | Tabs, page access | To read the page you ask about, open pages and links, and click and type on sites you allow |
 | Programs: `claude`, `codex`, `agy`, `ardia` | They write the answers and run Ardia's page commands |
+| Network | To reach a custom OpenAI-compatible server you choose, such as a local model server |
+| Secrets | To keep an optional API key for that server in the Keychain |
 | Files and storage | To keep your last 100 chats on this Mac, and to read skills you add yourself |
 | Clipboard | To copy an answer and paste into the box |
 | Shortcuts, interface | ⌘E, the drawer and the chat page |
 
 - **Nothing is sent until you press Return.** Then the page's text goes to the company whose model you picked, through its own
-  program and your own sign-in. There's no Sidekick server, and it collects nothing.
+  program and your own sign-in, or to the custom server you set. There's no Sidekick server, and it collects nothing.
 - **Only its own skills.** It comes with a few short guides, like how to read a Google Doc in full. The skills of your other agents are
   left alone. If you add one of your own, its name and description go along with your questions.
-- **It never sees your password or key.** You sign in with Claude Code itself.
+- **It never sees your password.** You sign in with Claude Code itself. A custom API key, if you add one, stays in the Keychain.
 - **It stays out of private boxes.** Passwords, codes, cards, bank and ID numbers. The code checks that, not just the model.
 - **Private windows stay private.** They have their own drawer, chats and list. Nothing there is written down, and it's all gone when
   you close the last one.
@@ -131,6 +134,8 @@ To remove it, turn it off in Settings › Plugins and move the folder `~/.config
 
 - **Codex and Antigravity** can answer too, but they're **experimental**: so far they've only been tested against stand-ins, not
   with real accounts. Turn them on in Sidekick's settings (the gear). Antigravity can't click or scroll.
+- **Custom API** talks to any server that speaks the OpenAI chat API. Load models if the server lists them, or type the model
+  name. A local server often needs no key.
 - Claude Code has to be signed in with your plan or an API key. Set-ups that live only in its settings file, like Bedrock or a
   gateway, aren't supported yet.
 - While Sidekick is on, ⌘E opens it instead of doing Ardia's "Use Selection for Find".

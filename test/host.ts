@@ -38,3 +38,52 @@ export const readText = async (path?: string) => { if (path !== undefined) { if 
 export const current = (): object => ({ dark: true, ...(G.__theme ?? {}) });
 export const readDir = async (dir: string): Promise<{ name: string; kind: string }[]> => { if (G.__dirs && dir in G.__dirs) return G.__dirs[dir]; throw new Error("no such folder"); };
 export const changed = ev("changed"), paths = () => ({ homeDir: "/Users/me", storageDir: "/Users/me/Library/Application Support/com.ardia.browser/PluginStorage/ardia-sidekick" }), removed: string[] = (G.__removed ??= []), keysNow = async (): Promise<string[]> => { if (G.__keysfail) { G.__keysfail--; throw new Error("busy"); } return Object.keys(kv); }, removeNow = async (p: string) => { if (p !== "chats" && !p.startsWith("chat:")) return void removed.push(p); (G.__drops ??= []).push(p); if (G.__dropfails?.[p]) { G.__dropfails[p]--; throw new Error("busy"); } const had = p in kv; delete kv[p]; return had; };
+
+// Stand-ins for ardia/net and ardia/secrets. Tests drive them through G.__fetch and G.__secrets.
+export const chunk = ev("chunk"), end = ev("end");
+const live = (G.__netLive ??= new Map<number, boolean>());
+let netId = 1;
+export const netFetch = async (url: string, init: any = {}) => {
+  (G.__fetches ??= []).push({ url, init });
+  if (typeof G.__fetch !== "function") throw new Error("the server couldn't be reached");
+  const got = await G.__fetch(url, init);
+  if (got?.throw) throw new Error(got.throw);
+  if (init.stream) {
+    const id = netId++;
+    live.set(id, true);
+    const wait = got?.wait ?? 1;
+    setTimeout(async () => {
+      try {
+        for (const data of got?.chunks ?? (got?.body ? [got.body] : [])) {
+          if (!live.get(id)) return;
+          chunk.emit({ id, data });
+          if (wait) await new Promise((r) => setTimeout(r, wait));
+        }
+        if (live.get(id)) end.emit({ id, error: got?.error ?? null });
+      } catch (error) {
+        if (live.get(id)) end.emit({ id, error: error instanceof Error ? error.message : String(error) });
+      } finally {
+        live.delete(id);
+      }
+    }, 1);
+    return { id, status: got?.status ?? 200, headers: got?.headers ?? { "content-type": "text/event-stream" } };
+  }
+  return { status: got?.status ?? 200, headers: got?.headers ?? { "content-type": "application/json" }, body: got?.body ?? "" };
+};
+export const netClose = (id: number) => {
+  if (!live.has(id)) return false;
+  live.delete(id);
+  end.emit({ id, error: "the request was aborted" });
+  return true;
+};
+const secrets = (): { [key: string]: string } => (G.__secrets ??= {});
+export const secretGet = async (key: string) => (key in secrets() ? secrets()[key] : null);
+export const secretSet = async (key: string, value: string) => {
+  secrets()[key] = value;
+};
+export const secretRemove = async (key: string) => {
+  const had = key in secrets();
+  delete secrets()[key];
+  return had;
+};
+export const secretKeys = async () => Object.keys(secrets());
