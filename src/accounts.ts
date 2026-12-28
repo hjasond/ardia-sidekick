@@ -8,7 +8,7 @@ import { AGY, AGY_ARGS, greet, signInto, sit } from "./antigravity";
 import { change, state, using } from "./chat";
 import { FOLDER, LineSplitter, PROGRAM, QUIET, claudeAsk } from "./claude";
 import { CODEX, CODEX_ARGS, HELLO, codexLimits } from "./codex";
-import { configured, keyOf as openaiKey, listModels, read as readEndpoint } from "./endpoint";
+import { configured, fallbackModel, keyOf as openaiKey, listModels, read as readEndpoint } from "./endpoint";
 import { heard, say } from "./link";
 import { lookAgain, notFound, start } from "./programs";
 import { PROVIDERS, antigravityModels, claudeAccount, claudeModels, codexAccount, codexModels, fields, isId, words } from "./providers";
@@ -236,8 +236,8 @@ const LOOK: { [id in Id]: () => Promise<Account> } = {
     if (!(await configured())) return plain("out", "Add a Base URL and a model name.");
     const kept = await readEndpoint();
     const models = await listModels(kept.baseUrl, await openaiKey());
-    learn("openai", models.length ? models : [{ id: kept.model, name: kept.model, full: kept.model, about: "", efforts: [], usual: "", older: false }]);
-    if (!state.models.openai.some((model) => model.id === kept.model)) learn("openai", [...state.models.openai, { id: kept.model, name: kept.model, full: kept.model, about: "", efforts: [], usual: "", older: false }]);
+    learn("openai", models.length ? models : [fallbackModel(kept.model)]);
+    if (!state.models.openai.some((model) => model.id === kept.model)) learn("openai", [...state.models.openai, fallbackModel(kept.model)]);
     return { state: "in", who: kept.model, plan: "", problem: "", at: now() };
   },
 };

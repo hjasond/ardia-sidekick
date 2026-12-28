@@ -67,7 +67,8 @@ export const fields = (value: unknown): Fields => (value !== null && typeof valu
 export const words = (value: unknown): string => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 200) : "");
 export const many = (value: unknown): Fields[] => (Array.isArray(value) ? value.map(fields) : []);
 
-const NAMES: { [effort: string]: string } = { none: "Off", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", extra: "Extra high", max: "Max", ultra: "Ultra" };
+const NAMES: { [effort: string]: string } = { default: "Default", none: "Off", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", extra: "Extra high", max: "Max", ultra: "Ultra" };
+export const OPENAI_EFFORTS = ["default", "none", "minimal", "low", "medium", "high", "xhigh", "max"];
 export const effortCalled = (effort: string): string => NAMES[effort] ?? (effort ? effort[0].toUpperCase() + effort.slice(1) : "");
 
 const once = (models: Model[]): Model[] => models.filter((model, index) => model.id && model.name && models.findIndex((other) => other.id === model.id) === index).slice(0, 60);
@@ -81,6 +82,19 @@ export function claudeModels(list: unknown): Model[] {
         const efforts = item.supportsEffort === true && Array.isArray(item.supportedEffortLevels) ? item.supportedEffortLevels.map(words).filter(Boolean) : [];
         return { id: words(item.value), name: words(item.displayName), full: words(item.resolvedModel) || words(item.value), about: words(item.description), efforts, usual: efforts.includes("medium") ? "medium" : (efforts[0] ?? ""), older: item.overflow === true };
       }),
+  );
+}
+
+// A custom server may advertise reasoning.supported_efforts. "default" means leave reasoning_effort out, so a server that doesn't know the field still answers.
+export function openaiModels(list: unknown): Model[] {
+  return once(
+    many(list).map((item) => {
+      const id = words(item.id) || words(item.name);
+      const reasoning = fields(item.reasoning);
+      const advertised = Array.isArray(reasoning.supported_efforts) ? reasoning.supported_efforts.map(words).filter((effort) => effort && effort !== "default") : [];
+      const efforts = ["default", ...(advertised.length ? advertised : OPENAI_EFFORTS.filter((effort) => effort !== "default"))];
+      return { id, name: id, full: id, about: words(item.owned_by), efforts: efforts.filter((effort, index) => efforts.indexOf(effort) === index), usual: "default", older: false };
+    }),
   );
 }
 

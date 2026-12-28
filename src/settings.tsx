@@ -4,9 +4,9 @@ import { writeText } from "ardia/clipboard";
 import { open } from "ardia/tabs";
 import { dark as isDark } from "./look";
 import { check, flip, isShown, keyOf, learn, setUp, showSettings, signIn, signedIn, stopSigning } from "./accounts";
-import { keyOf as readKey, listModels, read as readEndpoint, save as saveEndpoint } from "./endpoint";
+import { fallbackModel, keyOf as readKey, listModels, read as readEndpoint, save as saveEndpoint } from "./endpoint";
 import { after } from "./after";
-import { change, effortOf, modelOf, onChatPage, setUsual, state, toggleCareful, toggleSkill } from "./chat";
+import { change, choose, effortOf, modelOf, onChatPage, setUsual, state, toggleCareful, toggleSkill } from "./chat";
 import { CLI_OFF, cli, watchCli } from "./drive";
 import { Choice, Choices, Field, Group, Header, Note, PopUp, PushButton, Row, Switch, blue } from "./form";
 import { logoOf } from "./logos";
@@ -56,14 +56,16 @@ function again(id: Id): void {
   });
 }
 
-const custom = { baseUrl: "", key: "", model: "", note: "", busy: "", hasKey: false };
+const custom = { baseUrl: "", key: "", model: "", effort: "default", note: "", busy: "", hasKey: false, picking: false };
 async function fillCustom(): Promise<void> {
   const kept = await readEndpoint();
   custom.baseUrl = kept.baseUrl;
   custom.model = kept.model;
+  custom.effort = kept.effort || "default";
   custom.key = "";
   custom.hasKey = !!(await readKey());
   custom.note = "";
+  custom.picking = false;
 }
 
 async function keepCustom(): Promise<void> {
@@ -71,7 +73,7 @@ async function keepCustom(): Promise<void> {
   custom.note = "";
   change({});
   try {
-    await saveEndpoint({ baseUrl: custom.baseUrl, model: custom.model, apiKey: custom.key ? custom.key : undefined });
+    await saveEndpoint({ baseUrl: custom.baseUrl, model: custom.model, apiKey: custom.key ? custom.key : undefined, effort: custom.effort });
     custom.key = "";
     custom.hasKey = !!(await readKey());
     await check("openai", true);
@@ -112,6 +114,27 @@ function Custom() {
       <Box value={custom.baseUrl} placeholder="http://localhost:11434/v1" onChange={(baseUrl) => ((custom.baseUrl = baseUrl), change({}))} />
       <Box value={custom.key} placeholder={custom.hasKey ? "API key saved in the Keychain" : "API key, if the server wants one"} onChange={(key) => ((custom.key = key), change({}))} />
       <Box value={custom.model} placeholder="Model name" onChange={(model) => ((custom.model = model), change({}))} />
+      <div class="flex flex-row items-center w-full">
+        <div class="flex-1 text-[13px] leading-[16px] text-foreground">Thinking</div>
+        <PopUp text={effortCalled(custom.effort)} onPress={() => ((custom.picking = !custom.picking), change({}))} />
+      </div>
+      {custom.picking
+        ? (state.models.openai.find((one) => one.id === custom.model) ?? fallbackModel(custom.model || "model")).efforts.map((effort) => (
+            <Choice
+              key={effort}
+              text={effortCalled(effort)}
+              picked={effort === custom.effort}
+              onPress={() => {
+                custom.effort = effort;
+                custom.picking = false;
+                change({});
+                if (custom.baseUrl && custom.model) void saveEndpoint({ baseUrl: custom.baseUrl, model: custom.model, effort }).catch(() => {});
+                if (state.usual?.provider === "openai") setUsual({ ...state.usual, effort });
+                if (state.provider === "openai" && !state.current.messages.length) choose({ effort });
+              }}
+            />
+          ))
+        : null}
       {custom.note ? <Note text={custom.note} /> : null}
       <div class="flex flex-row flex-wrap items-center gap-[8px] w-full">
         <PushButton text={custom.busy === "Loading…" ? "Loading…" : "Load models"} onPress={() => void loadCustom()} />

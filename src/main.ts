@@ -3,7 +3,7 @@ import { registerDock, registerSlot, unregister } from "ardia/chrome";
 import { fired } from "ardia/shortcuts";
 import { get, set } from "ardia/storage";
 import { activate, active, activeChanged, close, closed, list, navigate, open, updated } from "ardia/tabs";
-import { checkAll, greetNewcomer } from "./accounts";
+import { check, checkAll, greetNewcomer } from "./accounts";
 import { after, nap } from "./after";
 import { refresh } from "./beside";
 import { SHOWN, blank, change, chatPage, drawerFits, dropPrivate, hidden, nameOfTab, newChat, onChatPage, onNewTab, openChat, ours, redraw, setOpen, start, state, stop, unedited } from "./chat";
@@ -425,6 +425,7 @@ void loaded
     ready = true;
     nameTabs();
     greetNewcomer();
+    void check("openai");
     // The cards beside the chat that is already in front: until now it wasn't known which tabs are its own.
     refresh();
   });

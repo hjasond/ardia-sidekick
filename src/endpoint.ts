@@ -3,14 +3,14 @@
 import { fetch } from "ardia/net";
 import { get as secretGet, remove as secretRemove, set as secretSet } from "ardia/secrets";
 import { get, set } from "ardia/storage";
-import { fields, many, words } from "./providers";
+import { fields, openaiModels } from "./providers";
 import type { Model } from "./providers";
 
 export const SECRET = "openai-key";
 const PLACE = "openai";
 const LOOKUP = 15_000;
 
-export type Endpoint = { baseUrl: string; model: string };
+export type Endpoint = { baseUrl: string; model: string; effort: string };
 
 const BAD = "That isn't a web address. Use one that starts with http:// or https://.";
 const SCHEME = "Use an address that starts with http:// or https://.";
@@ -87,11 +87,15 @@ export function normalize(raw: string): string {
   return `${parts[1].toLowerCase()}://${hostOf(host)}${port ? `:${port}` : ""}${path === "/" ? "" : path}`;
 }
 
+let known: Endpoint = { baseUrl: "", model: "", effort: "default" };
+export const knownEffort = (): string => known.effort || "default";
+
 export async function read(): Promise<Endpoint> {
   const kept = fields(await get(PLACE).catch(() => null));
   const baseUrl = typeof kept.baseUrl === "string" ? kept.baseUrl : "";
   const model = typeof kept.model === "string" ? kept.model.trim() : "";
-  return { baseUrl, model };
+  const effort = typeof kept.effort === "string" && kept.effort ? kept.effort : "default";
+  return (known = { baseUrl, model, effort });
 }
 
 export async function keyOf(): Promise<string> {
@@ -99,10 +103,12 @@ export async function keyOf(): Promise<string> {
   return typeof value === "string" ? value : "";
 }
 
-export async function save(next: { baseUrl: string; model: string; apiKey?: string }): Promise<Endpoint> {
-  const kept = { baseUrl: normalize(next.baseUrl), model: next.model.trim() };
+export async function save(next: { baseUrl: string; model: string; apiKey?: string; effort?: string }): Promise<Endpoint> {
+  const before = await read();
+  const kept = { baseUrl: normalize(next.baseUrl), model: next.model.trim(), effort: (next.effort ?? before.effort) || "default" };
   if (!kept.model) throw new Error("Give the model a name.");
   await set(PLACE, kept);
+  known = kept;
   if (next.apiKey !== undefined) {
     const key = next.apiKey.trim();
     if (key) await secretSet(SECRET, key);
@@ -122,7 +128,7 @@ export async function configured(): Promise<boolean> {
   }
 }
 
-const asModel = (id: string): Model => ({ id, name: id, full: id, about: "", efforts: [], usual: "", older: false });
+export const fallbackModel = (id: string): Model => openaiModels([{ id }])[0] ?? { id, name: id, full: id, about: "", efforts: ["default"], usual: "default", older: false };
 
 // Some servers have no /models. Then the user types the name, and that is enough.
 export async function listModels(baseUrl: string, apiKey = ""): Promise<Model[]> {
@@ -132,9 +138,7 @@ export async function listModels(baseUrl: string, apiKey = ""): Promise<Model[]>
     const got = (await fetch(`${normalize(baseUrl)}/models`, { headers, timeoutMs: LOOKUP })) as { status: number; body?: string };
     if (got.status < 200 || got.status >= 300 || typeof got.body !== "string") return [];
     const data = JSON.parse(got.body);
-    const list = Array.isArray(data) ? data : many(fields(data).data);
-    const ids = list.map((item) => words(item.id) || words(item.name)).filter(Boolean);
-    return ids.filter((id, index) => ids.indexOf(id) === index).slice(0, 60).map(asModel);
+    return openaiModels(Array.isArray(data) ? data : fields(data).data);
   } catch {
     return [];
   }

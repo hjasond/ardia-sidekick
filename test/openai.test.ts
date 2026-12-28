@@ -85,6 +85,20 @@ G.__fetch = async (url: string) => {
 };
 const listed = await listModels("http://localhost:11434/v1", KEY);
 ok("lists models from the server", listed.map((one) => one.id).join() === "llama,mistral", listed);
+ok("a model without reasoning still gets a thinking list", listed[0].efforts.includes("default") && listed[0].efforts.includes("high") && listed[0].usual === "default", listed[0]);
+G.__fetch = async (url: string) => {
+  if (String(url).endsWith("/models")) {
+    return {
+      body: JSON.stringify({
+        data: [{ id: "DeepSeek-V4.1-Flash-1214", owned_by: "tensorfold", reasoning: { default_enabled: true, default_effort: "high", supported_efforts: ["max", "xhigh", "high", "medium", "low", "minimal", "none"] } }],
+      }),
+    };
+  }
+  return { status: 404, body: "{}" };
+};
+const tensor = await listModels("http://localhost:11434/v1", KEY);
+ok("reads TensorFold supported efforts", tensor[0]?.id === "DeepSeek-V4.1-Flash-1214" && tensor[0].efforts.join() === "default,max,xhigh,high,medium,low,minimal,none", tensor[0]);
+ok("leaves the server default unset until a level is chosen", tensor[0]?.usual === "default", tensor[0]);
 G.__fetch = async () => ({ status: 404, body: "no" });
 ok("a missing /models list is empty, not a crash", (await listModels("http://localhost:11434/v1")).length === 0);
 G.__fetch = async () => {
@@ -120,6 +134,15 @@ ok("says when it is done", events.some((one) => one.kind === "done"), events);
 ok("reports token use", events.some((one) => one.kind === "room" && one.room.used === 12), events);
 ok("asks the chat path with tools and the system prompt", G.__fetches.at(-1).url.endsWith("/chat/completions") && JSON.parse(G.__fetches.at(-1).init.body).tools[0].type === "function" && JSON.parse(G.__fetches.at(-1).init.body).messages[0].role === "system", G.__fetches.at(-1));
 ok("sends the key only as a header", G.__fetches.at(-1).init.headers.Authorization === `Bearer ${KEY}` && !G.__fetches.at(-1).init.body.includes(KEY), G.__fetches.at(-1).init.headers);
+ok("leaves reasoning_effort out when thinking is Default", !JSON.parse(G.__fetches.at(-1).init.body).reasoning_effort, G.__fetches.at(-1).init.body);
+
+events.length = 0;
+const high = openaiLink({ ...wanted, effort: "high" }, { baseUrl: "http://localhost:11434/v1", model: "llama", apiKey: KEY, effort: "high" });
+high.start((got) => events.push(...got));
+high.send("think harder", null);
+await wait(80);
+ok("sends reasoning_effort when a thinking level is chosen", JSON.parse(G.__fetches.at(-1).init.body).reasoning_effort === "high", G.__fetches.at(-1).init.body);
+high.stop();
 
 events.length = 0;
 G.__fetch = async () => ({
@@ -211,6 +234,17 @@ await quiet();
 ok("the custom server answers in a chat", chat.state.current.messages.at(-1)?.text === "Hello from the custom server.", chat.state.current.messages.at(-1));
 ok("no session is kept, so the next turn can carry the story", chat.state.current.session === "", chat.state.current.session);
 ok("the key never lands in a saved chat", !JSON.stringify(G.__kv).includes(KEY), Object.keys(G.__kv));
+ok("startup check fills thinking levels", chat.state.models.openai[0]?.efforts?.includes("default") && chat.state.models.openai[0].efforts.length > 1, chat.state.models.openai[0]);
+await save({ baseUrl: "http://localhost:11434/v1", model: "llama", effort: "high" });
+ok("the default thinking level is kept", (await read()).effort === "high", await read());
+chat.setUsual(null);
+chat.newChat();
+ok("a new Custom API chat starts at the saved thinking level", chat.state.provider === "openai" && chat.effortNow() === "high", { provider: chat.state.provider, effort: chat.effortNow(), model: chat.state.model });
+await chat.send("use the saved level");
+await quiet();
+ok("that level goes out as reasoning_effort", G.__fetches.some((one: any) => String(one.url).includes("/chat/completions") && JSON.parse(one.init.body).reasoning_effort === "high"), G.__fetches.at(-1)?.init?.body);
+await save({ baseUrl: "http://localhost:11434/v1", model: "llama", effort: "default" });
+chat.newChat();
 
 await chat.send("please read the page");
 await quiet();

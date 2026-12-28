@@ -10,7 +10,7 @@ import type { Timer } from "./after";
 import type { Ask, Site } from "./act";
 import { forgetThread, learn, recall, settle, signedIn } from "./accounts";
 import { antigravityLink } from "./antigravity";
-import { keyOf, read as readEndpoint } from "./endpoint";
+import { keyOf, knownEffort, read as readEndpoint, save as saveEndpoint } from "./endpoint";
 import { openaiLink } from "./openai";
 import type { Local } from "./openai";
 import { ASK, FOLDER, LineSplitter, claudeLink, inWords, lostSession, plainAnswer, promptFor, skillBlock, wantsPicture } from "./claude";
@@ -339,11 +339,14 @@ export function seat(): void {
   const fits = (pick: Choice | null | undefined): pick is Choice => !!pick && signedIn(pick.provider) && modelOf(pick) !== undefined && !(fresh && tab?.private && pick.provider === "antigravity");
   const pick = [chat.pick, fresh ? usual : null, last].find(fits);
   if (pick) Object.assign(state, pick);
+  // Last used keeps the model, but a new Custom API chat starts at the thinking level chosen in Settings.
+  if (fresh && !chat.pick && state.provider === "openai" && !usual) state.effort = knownEffort();
   settle();
 }
 
 export function setUsual(usual: Choice | null): void {
   state.usual = usual;
+  if (usual?.provider === "openai") void readEndpoint().then((kept) => (kept.baseUrl && kept.model ? saveEndpoint({ ...kept, effort: usual.effort }) : null)).catch(() => {});
   if (!state.current.messages.length) {
     delete state.current.pick;
     seat();
@@ -716,7 +719,8 @@ async function launch(helper: Helper): Promise<void> {
     if (helper.dead) return;
     if (helper.by === "openai") {
       const kept = await readEndpoint();
-      const local = openaiLink({ session: "", model: kept.model, effort: "", folder: "", private: helper.chat.private === true, skills: helper.skills }, { baseUrl: kept.baseUrl, model: kept.model, apiKey: await keyOf() });
+      const pick = helper.chat === state.current ? using() : (helper.chat.pick ?? using());
+      const local = openaiLink({ session: "", model: kept.model, effort: effortOf(pick), folder: "", private: helper.chat.private === true, skills: helper.skills }, { baseUrl: kept.baseUrl, model: kept.model, apiKey: await keyOf(), effort: effortOf(pick) });
       helper.link = local;
       helper.local = local;
       local.start((events) => heard(helper, events));
@@ -1427,7 +1431,7 @@ export async function start(): Promise<void> {
     startBeside();
     state.keepChoices = keepChoices;
   }
-  const [chats, choices] = await Promise.all([stored(), get("choices").catch(() => null), recall()]);
+  const [chats, choices] = await Promise.all([stored(), get("choices").catch(() => null), recall(), readEndpoint()]);
   const saved = chats.filter((chat) => !state.chats.some((other) => other.id === chat.id));
   for (const chat of saved) {
     let repaired = false;

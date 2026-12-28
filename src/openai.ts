@@ -10,7 +10,7 @@ import { fields, many, words } from "./providers";
 export const TIMEOUT = 300_000;
 const ROUNDS = 25;
 
-export type Config = { baseUrl: string; model: string; apiKey?: string };
+export type Config = { baseUrl: string; model: string; apiKey?: string; effort?: string };
 export type Local = {
   start(emit: (events: StreamEvent[]) => void): void;
   send(text: string, picture: string | null): void;
@@ -236,7 +236,9 @@ export function openaiLink({ model, skills }: Wanted, config: Config): Link & Lo
     raw = "";
     asJson = false;
     listen();
-    const body = JSON.stringify({ model: config.model || model, stream: true, stream_options: { include_usage: true }, messages, tools });
+    const asked: { [key: string]: unknown } = { model: config.model || model, stream: true, stream_options: { include_usage: true }, messages, tools };
+    if (config.effort && config.effort !== "default") asked.reasoning_effort = config.effort;
+    const body = JSON.stringify(asked);
     let started: Reply;
     try {
       started = (await fetch(`${config.baseUrl}/chat/completions`, { method: "POST", headers: headers(), body, stream: true, timeoutMs: TIMEOUT })) as Reply;

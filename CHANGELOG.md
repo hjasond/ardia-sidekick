@@ -4,7 +4,7 @@
 
 **New**
 
-- Custom API: point Sidekick at any OpenAI-compatible server, such as a local model, and pick its models in the chat. Addresses such as a Tailscale name or a LAN IP are accepted.
+- Custom API: point Sidekick at any OpenAI-compatible server, such as a local model, and pick its models in the chat. Addresses such as a Tailscale name or a LAN IP are accepted. A thinking level can be chosen in the chat and as the default for new chats.
 - Skills: short guides Sidekick follows. Type / to pick one, like /summarize, /compare or /fact-check. For GitHub, Gmail, Google Docs and
   Sheets, YouTube and Amazon it gets the right one out by itself. Turn them on and off in the settings, or add your own.
 - Ask about a YouTube video, or say summarize, and it reads what is said in it from YouTube's own transcript.
