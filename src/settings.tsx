@@ -101,7 +101,7 @@ async function loadCustom(): Promise<void> {
   change({});
 }
 
-function Box(props: { value: string; placeholder: string; secret?: boolean; onChange: (value: string) => void }) {
+function Box(props: { value: string; placeholder: string; onChange: (value: string) => void }) {
   return <TextInput class="w-full h-[28px] px-[10px] rounded-[8px] border-0 bg-foreground/6 text-[13px] leading-[16px] text-foreground" placeholder={props.placeholder} value={props.value} onChange={props.onChange} />;
 }
 
@@ -110,7 +110,7 @@ function Custom() {
     <div class="flex flex-col gap-[8px] w-full pl-[44px] pr-[12px] pb-[12px]">
       <Note text="A server that speaks the OpenAI API. The address and model stay on this Mac. An API key, if you need one, goes in the Keychain." />
       <Box value={custom.baseUrl} placeholder="http://localhost:11434/v1" onChange={(baseUrl) => ((custom.baseUrl = baseUrl), change({}))} />
-      <Box value={custom.key} placeholder={custom.hasKey ? "API key saved in the Keychain" : "API key, if the server wants one"} secret onChange={(key) => ((custom.key = key), change({}))} />
+      <Box value={custom.key} placeholder={custom.hasKey ? "API key saved in the Keychain" : "API key, if the server wants one"} onChange={(key) => ((custom.key = key), change({}))} />
       <Box value={custom.model} placeholder="Model name" onChange={(model) => ((custom.model = model), change({}))} />
       {custom.note ? <Note text={custom.note} /> : null}
       <div class="flex flex-row flex-wrap items-center gap-[8px] w-full">

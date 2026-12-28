@@ -33,6 +33,46 @@ for (const badUrl of ["ftp://localhost/v1", "file:///tmp/v1", "javascript:alert(
   ok(`rejects ${badUrl || "an empty address"}`, threw);
 }
 
+// Ardia's plugin runtime has no URL constructor. These have to pass with it gone.
+{
+  const had = (globalThis as any).URL;
+  (globalThis as any).URL = undefined;
+  const threw = (raw: string) => {
+    try {
+      normalize(raw);
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  const same = (raw: string, want: string) => {
+    try {
+      return normalize(raw) === want;
+    } catch {
+      return false;
+    }
+  };
+  try {
+    ok("Tailscale MagicDNS works without URL", same("http://spark-b727.tail273ec.ts.net:8888/v1", "http://spark-b727.tail273ec.ts.net:8888/v1"));
+    ok("IPv4 works without URL", same("http://10.0.1.55:8888/v1", "http://10.0.1.55:8888/v1"));
+    ok("localhost works without URL", same("http://localhost:11434/v1", "http://localhost:11434/v1"));
+    ok("bracketed IPv6 works without URL", same("http://[::1]:8080/v1", "http://[::1]:8080/v1"));
+    ok("a single-label LAN name works without URL", same("http://spark:8888/v1", "http://spark:8888/v1"));
+    ok("scheme and host are lowercased", same("HTTP://LocalHost:11434/v1/", "http://localhost:11434/v1"));
+    ok("trailing slashes still go", same("  https://api.example.com/api/v1/  ", "https://api.example.com/api/v1"));
+    ok("rejects port 0 without URL", threw("http://localhost:0/v1"));
+    ok("rejects port 65536 without URL", threw("http://localhost:65536/v1"));
+    ok("rejects a malformed port without URL", threw("http://localhost:88a8/v1"));
+    ok("rejects credentials without URL", threw("http://user:pass@10.0.1.55:8888/v1"));
+    ok("rejects a query without URL", threw("http://localhost:11434/v1?x=1"));
+    ok("rejects a fragment without URL", threw("http://localhost:11434/v1#x"));
+    ok("rejects a non-http scheme without URL", threw("ftp://localhost/v1"));
+    ok("rejects spaces without URL", threw("http://local host:11434/v1"));
+  } finally {
+    (globalThis as any).URL = had;
+  }
+}
+
 await save({ baseUrl: "http://localhost:11434/v1/", model: "llama", apiKey: KEY });
 const stored = JSON.stringify(G.__kv);
 ok("the key is not in plugin storage", !stored.includes(KEY) && G.__secrets["openai-key"] === KEY, { kv: G.__kv, secrets: G.__secrets });

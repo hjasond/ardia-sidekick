@@ -12,19 +12,79 @@ const LOOKUP = 15_000;
 
 export type Endpoint = { baseUrl: string; model: string };
 
-export function normalize(raw: string): string {
-  let text = raw.trim().replace(/\/+$/, "");
-  text = text.replace(/\/chat\/completions$/i, "").replace(/\/models$/i, "").replace(/\/+$/, "");
-  let url: URL;
-  try {
-    url = new URL(text);
-  } catch {
-    throw new Error("That isn't a web address. Use one that starts with http:// or https://.");
+const BAD = "That isn't a web address. Use one that starts with http:// or https://.";
+const SCHEME = "Use an address that starts with http:// or https://.";
+const SECRET_IN = "Leave the user name and password out of the address.";
+const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const IPV4 = /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+const PATH = /^\/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$/;
+
+function portOf(raw: string): string {
+  if (!/^\d{1,5}$/.test(raw)) throw new Error("That port isn't valid. Use a number from 1 to 65535.");
+  const port = Number(raw);
+  if (port < 1 || port > 65535) throw new Error("That port isn't valid. Use a number from 1 to 65535.");
+  return String(port);
+}
+
+function ipv6Of(raw: string): string {
+  const inner = raw.toLowerCase();
+  if (!/^[0-9a-f:.]+$/.test(inner) || inner.includes(":::")) throw new Error(BAD);
+  const halves = inner.split("::");
+  if (halves.length > 2) throw new Error(BAD);
+  const parts = halves.flatMap((half) => (half ? half.split(":") : []));
+  if (parts.some((part) => part.includes(".") && !IPV4.test(part))) throw new Error(BAD);
+  if (parts.some((part) => !part.includes(".") && !/^[0-9a-f]{1,4}$/.test(part))) throw new Error(BAD);
+  const extra = parts.some((part) => part.includes(".")) ? 1 : 0;
+  if (halves.length === 1 ? parts.length + extra !== 8 : parts.length + extra > 7) throw new Error(BAD);
+  return `[${inner}]`;
+}
+
+function hostOf(raw: string): string {
+  if (raw.startsWith("[")) {
+    if (!raw.endsWith("]")) throw new Error(BAD);
+    return ipv6Of(raw.slice(1, -1));
   }
-  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("Use an address that starts with http:// or https://.");
-  if (url.username || url.password) throw new Error("Leave the user name and password out of the address.");
-  const path = url.pathname.replace(/\/+$/, "");
-  return `${url.origin}${path === "/" ? "" : path}`;
+  const host = raw.toLowerCase();
+  if (IPV4.test(host)) return host;
+  if (host.split(".").every((label) => LABEL.test(label))) return host;
+  throw new Error(BAD);
+}
+
+// Ardia's plugin runtime has no URL constructor, so this reads the address itself.
+export function normalize(raw: string): string {
+  const text = raw.trim();
+  if (!text || /[\s\p{Cc}]/u.test(text)) throw new Error(BAD);
+  if (text.includes("?") || text.includes("#")) throw new Error("Leave the query and the fragment out of the address.");
+  let cleaned = text.replace(/\/+$/, "");
+  cleaned = cleaned.replace(/\/chat\/completions$/i, "").replace(/\/models$/i, "").replace(/\/+$/, "");
+  const parts = /^(https?):\/\/([^/]+)(\/.*)?$/i.exec(cleaned);
+  if (!parts) {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(cleaned)) throw new Error(SCHEME);
+    throw new Error(BAD);
+  }
+  const authority = parts[2];
+  if (authority.includes("@")) throw new Error(SECRET_IN);
+  let host = authority;
+  let port = "";
+  if (authority.startsWith("[")) {
+    const close = authority.indexOf("]");
+    if (close < 0) throw new Error(BAD);
+    host = authority.slice(0, close + 1);
+    const rest = authority.slice(close + 1);
+    if (rest) {
+      if (!rest.startsWith(":")) throw new Error(BAD);
+      port = portOf(rest.slice(1));
+    }
+  } else {
+    const cut = authority.lastIndexOf(":");
+    if (cut >= 0) {
+      host = authority.slice(0, cut);
+      port = portOf(authority.slice(cut + 1));
+    }
+  }
+  const path = (parts[3] ?? "").replace(/\/+$/, "");
+  if (path && path !== "/" && !PATH.test(path)) throw new Error(BAD);
+  return `${parts[1].toLowerCase()}://${hostOf(host)}${port ? `:${port}` : ""}${path === "/" ? "" : path}`;
 }
 
 export async function read(): Promise<Endpoint> {
