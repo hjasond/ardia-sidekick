@@ -122,7 +122,8 @@ To remove it, turn it off in Settings › Plugins and move the folder `~/.config
   program and your own sign-in, or to the custom server you set. There's no Sidekick server, and it collects nothing.
 - **Only its own skills.** It comes with a few short guides, like how to read a Google Doc in full. The skills of your other agents are
   left alone. If you add one of your own, its name and description go along with your questions.
-- **It never sees your password.** You sign in with Claude Code itself. A custom API key, if you add one, stays in the Keychain.
+- **It never sees your password.** You sign in with Claude Code itself. A custom API key, if you add one, stays in the Keychain and is only sent to the server you
+  enter it for.
 - **It stays out of private boxes.** Passwords, codes, cards, bank and ID numbers. The code checks that, not just the model.
 - **Private windows stay private.** They have their own drawer, chats and list. Nothing there is written down, and it's all gone when
   you close the last one.

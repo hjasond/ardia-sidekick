@@ -1,16 +1,17 @@
 // Where a custom OpenAI-compatible server is, and which model to ask. The address and the model stay in plugin storage.
-// The API key, if there is one, stays in the Keychain and never in storage, a chat, or a log.
+// The API key, if there is one, stays in the Keychain and never in storage, a chat, or a log. It is kept with the server it was
+// entered for, and no other server is ever sent it.
 import { fetch } from "ardia/net";
 import { get as secretGet, remove as secretRemove, set as secretSet } from "ardia/secrets";
 import { get, set } from "ardia/storage";
-import { fields, openaiModels } from "./providers";
-import type { Model } from "./providers";
+import { fields, openaiModels, words } from "./providers";
+import type { Id, Model } from "./providers";
 
 export const SECRET = "openai-key";
 const PLACE = "openai";
 const LOOKUP = 15_000;
 
-export type Endpoint = { baseUrl: string; model: string; effort: string };
+export type Endpoint = { baseUrl: string; model: string; effort: string; off: boolean };
 
 const BAD = "That isn't a web address. Use one that starts with http:// or https://.";
 const SCHEME = "Use an address that starts with http:// or https://.";
@@ -18,6 +19,31 @@ const SECRET_IN = "Leave the user name and password out of the address.";
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const IPV4 = /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 const PATH = /^\/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$/;
+
+// What went wrong, in the server's own words where it gave some. Each kind of server puts them somewhere else.
+export function wordsOf(body: string): string {
+  try {
+    const all = fields(JSON.parse(body));
+    const { error, message, detail } = all;
+    const first = Array.isArray(detail) ? fields(detail[0]).msg : detail;
+    return [fields(error).message, error, message, first].map(words).find(Boolean) ?? "";
+  } catch {
+    return /^\s*</.test(body) ? "" : words(body);
+  }
+}
+
+export function mapError(status: number, text: string): string {
+  const said = text.trim().slice(0, 300);
+  const quoted = said ? ` It said: ${said}` : "";
+  // Not in its own words: some servers repeat a part of the key.
+  if (status === 401 || status === 403) return "The server refused the API key. Check it in Settings.";
+  if (status === 404) return `That address or model wasn't found. Check the Base URL and the model name in Settings.${quoted}`;
+  if (status >= 300 && status < 400) return "The server tried to send this request somewhere else. Sidekick stopped so the key stays on this Mac.";
+  if (/timed out|timeout/i.test(text)) return "The server took too long to answer. Try again.";
+  if (/couldn't be reached|ECONNREFUSED|ENOTFOUND|fetch failed|network/i.test(text)) return "The server couldn't be reached. Check the address and that it's running.";
+  if (status >= 500) return `The server had a problem answering. Try again in a moment.${quoted}`;
+  return said ? `The server couldn't answer.${quoted}` : "The server couldn't answer.";
+}
 
 function portOf(raw: string): string {
   if (!/^\d{1,5}$/.test(raw)) throw new Error("That port isn't valid. Use a number from 1 to 65535.");
@@ -87,59 +113,132 @@ export function normalize(raw: string): string {
   return `${parts[1].toLowerCase()}://${hostOf(host)}${port ? `:${port}` : ""}${path === "/" ? "" : path}`;
 }
 
-let known: Endpoint = { baseUrl: "", model: "", effort: "default" };
+// The server alone, without the path. Empty for something that isn't an address.
+export function serverOf(raw: string): string {
+  try {
+    return /^https?:\/\/[^/]+/.exec(normalize(raw))?.[0] ?? "";
+  } catch {
+    return "";
+  }
+}
+
+const NOTHING: Endpoint = { baseUrl: "", model: "", effort: "default", off: false };
+let known: Endpoint = NOTHING;
+// Set up, whether it is on or not.
+export const isSaved = (): boolean => known.baseUrl !== "" && known.model !== "";
+export const isOff = (): boolean => known.off;
 export const knownEffort = (): string => known.effort || "default";
+
+// Every company names its levels alike, but not every server knows them. So who comes to the custom one starts at the level kept for it.
+export const carried = (from: Id, to: Id, effort: string): string => (to === "openai" && from !== "openai" ? knownEffort() : effort);
+
+// A chat that is open goes by the address and the key it started with. This tells it that they aren't the same anymore.
+let changes = 0;
+export const revision = (): number => changes;
+
+// What is written depends on what is there, so one waits for the other.
+let writing: Promise<unknown> = Promise.resolve();
+function inTurn<T>(job: () => Promise<T>): Promise<T> {
+  const mine = writing.then(job);
+  writing = mine.catch(() => {});
+  return mine;
+}
 
 export async function read(): Promise<Endpoint> {
   const kept = fields(await get(PLACE).catch(() => null));
   const baseUrl = typeof kept.baseUrl === "string" ? kept.baseUrl : "";
   const model = typeof kept.model === "string" ? kept.model.trim() : "";
   const effort = typeof kept.effort === "string" && kept.effort ? kept.effort : "default";
-  return (known = { baseUrl, model, effort });
+  return (known = { baseUrl, model, effort, off: kept.off === true });
 }
 
-export async function keyOf(): Promise<string> {
+async function secret(): Promise<{ server: string; key: string }> {
   const value = await secretGet(SECRET).catch(() => null);
-  return typeof value === "string" ? value : "";
+  try {
+    const { server, key } = fields(JSON.parse(value));
+    if (typeof server === "string" && typeof key === "string") return { server, key };
+  } catch {}
+  return { server: "", key: "" };
 }
 
-export async function save(next: { baseUrl: string; model: string; apiKey?: string; effort?: string }): Promise<Endpoint> {
-  const before = await read();
-  const kept = { baseUrl: normalize(next.baseUrl), model: next.model.trim(), effort: (next.effort ?? before.effort) || "default" };
-  if (!kept.model) throw new Error("Give the model a name.");
-  await set(PLACE, kept);
-  known = kept;
-  if (next.apiKey !== undefined) {
-    const key = next.apiKey.trim();
-    if (key) await secretSet(SECRET, key);
-    else await secretRemove(SECRET);
-  }
-  return kept;
+export async function keyOf(baseUrl: string): Promise<string> {
+  const { server, key } = await secret();
+  return server && server === serverOf(baseUrl) ? key : "";
 }
+
+export const keyedServer = async (): Promise<string> => (await secret()).server;
+
+export const forgetKey = (): Promise<void> =>
+  inTurn(async () => {
+    await secretRemove(SECRET);
+    changes += 1;
+  });
+
+export function save(next: { baseUrl: string; model: string; apiKey?: string; effort?: string }): Promise<Endpoint> {
+  return inTurn(async () => {
+    const baseUrl = normalize(next.baseUrl);
+    const model = next.model.trim();
+    if (!model) throw new Error("Give the model a name.");
+    const kept = { baseUrl, model, effort: (next.effort ?? (await read()).effort) || "default", off: false };
+    const key = next.apiKey?.trim();
+    try {
+      if (key) await secretSet(SECRET, JSON.stringify({ server: serverOf(baseUrl), key }));
+      await set(PLACE, kept);
+      known = kept;
+    } finally {
+      changes += 1;
+    }
+    return kept;
+  });
+}
+
+const put = (some: Partial<Endpoint>): Promise<void> =>
+  inTurn(async () => {
+    const kept = { ...(await read()), ...some };
+    await set(PLACE, kept);
+    known = kept;
+  });
+export const saveEffort = (effort: string): Promise<void> => put({ effort });
+// Off, it answers nothing and its models are gone from the menus. The address, the model and the key stay for the next time.
+export const saveOff = (off: boolean): Promise<void> => put({ off });
+
+export const forget = (): Promise<void> =>
+  inTurn(async () => {
+    await secretRemove(SECRET);
+    await set(PLACE, NOTHING);
+    known = NOTHING;
+    changes += 1;
+  });
 
 export async function configured(): Promise<boolean> {
-  const { baseUrl, model } = await read();
-  if (!baseUrl || !model) return false;
-  try {
-    normalize(baseUrl);
-    return true;
-  } catch {
-    return false;
-  }
+  const { baseUrl, model, off } = await read();
+  return !off && !!model && serverOf(baseUrl) !== "";
 }
 
 export const fallbackModel = (id: string): Model => openaiModels([{ id }])[0] ?? { id, name: id, full: id, about: "", efforts: ["default"], usual: "default", older: false };
 
-// Some servers have no /models. Then the user types the name, and that is enough.
-export async function listModels(baseUrl: string, apiKey = ""): Promise<Model[]> {
+export type Listed = { models: Model[]; problem: string; refused: boolean };
+// Some servers have no /models. Then the user types the name, and that is enough. A server that can't be reached or refuses the key is a problem.
+export async function listModels(baseUrl: string, apiKey = ""): Promise<Listed> {
+  const none = (problem = "", refused = false): Listed => ({ models: [], problem, refused });
+  let place: string;
   try {
-    const headers: { [key: string]: string } = {};
-    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-    const got = (await fetch(`${normalize(baseUrl)}/models`, { headers, timeoutMs: LOOKUP })) as { status: number; body?: string };
-    if (got.status < 200 || got.status >= 300 || typeof got.body !== "string") return [];
-    const data = JSON.parse(got.body);
-    return openaiModels(Array.isArray(data) ? data : fields(data).data);
+    place = `${normalize(baseUrl)}/models`;
+  } catch (error) {
+    return none(error instanceof Error ? error.message : String(error));
+  }
+  let got: { status: number; body?: string };
+  try {
+    got = await fetch(place, { headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {}, timeoutMs: LOOKUP });
+  } catch (error) {
+    return none(mapError(0, error instanceof Error ? error.message : String(error)));
+  }
+  if (got.status === 401 || got.status === 403) return none(mapError(got.status, ""), true);
+  if ((got.status >= 300 && got.status < 400) || got.status === 429 || (got.status >= 500 && got.status !== 501)) return none(mapError(got.status, ""));
+  try {
+    const data = JSON.parse(got.body ?? "");
+    return { ...none(), models: got.status < 300 ? openaiModels(Array.isArray(data) ? data : fields(data).data) : [] };
   } catch {
-    return [];
+    return none();
   }
 }

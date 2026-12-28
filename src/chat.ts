@@ -10,7 +10,7 @@ import type { Timer } from "./after";
 import type { Ask, Site } from "./act";
 import { forgetThread, learn, recall, settle, signedIn } from "./accounts";
 import { antigravityLink } from "./antigravity";
-import { keyOf, knownEffort, read as readEndpoint, save as saveEndpoint } from "./endpoint";
+import { carried, configured, keyOf, knownEffort, read as readEndpoint, revision, saveEffort } from "./endpoint";
 import { openaiLink } from "./openai";
 import type { Local } from "./openai";
 import { ASK, FOLDER, LineSplitter, claudeLink, inWords, lostSession, plainAnswer, promptFor, skillBlock, wantsPicture } from "./claude";
@@ -66,7 +66,7 @@ export type Tab = { id: string; url: string; title: string; favicon: string | nu
 type Output = { id: number; stream: "stdout" | "stderr"; data: string };
 type Exited = { id: number; code: number | null; signal: number | null };
 type Run = { others: Map<string, Suite>; held: Set<string>; heldKey: string; heldAt: number; chat: Chat; reply: Message; asked: string; home: string | null; ring: Promise<unknown> | null; suite: Suite; tab: string | null; cut: boolean; free: () => void; still: Promise<string | null>; asking: Ask | null; helper: Helper | null; ask: () => Promise<{ text: string; picture: string | null }>; stopped: boolean; seen: string; retried: boolean; blocks: number[] };
-type Helper = { link: Link; local: Local | null; by: Id; chat: Chat; key: string; skills: string; pid: number; dead: boolean; run: Run | null; stderr: string; splitter: LineSplitter; rest: Timer | null; ready: Promise<void>; tools: Promise<void>; naming: boolean; named: number };
+type Helper = { link: Link; local: Local | null; by: Id; chat: Chat; key: string; wanted: Wanted; pid: number; dead: boolean; run: Run | null; stderr: string; splitter: LineSplitter; rest: Timer | null; ready: Promise<void>; tools: Promise<void>; naming: boolean; named: number };
 type Asked = { page: Page | null; tab: string | null; highlight: string; added: Added[] };
 // What a chat tab keeps for itself, with what was typed but not sent.
 // `tab` is the one it is drawn in, if that is another one than in front.
@@ -346,7 +346,7 @@ export function seat(): void {
 
 export function setUsual(usual: Choice | null): void {
   state.usual = usual;
-  if (usual?.provider === "openai") void readEndpoint().then((kept) => (kept.baseUrl && kept.model ? saveEndpoint({ ...kept, effort: usual.effort }) : null)).catch(() => {});
+  if (usual?.provider === "openai") void saveEffort(usual.effort).catch(() => {});
   if (!state.current.messages.length) {
     delete state.current.pick;
     seat();
@@ -538,7 +538,7 @@ function pickIn(value: unknown): Choice | null {
 }
 
 export function choose(next: { provider?: Id; model?: string; effort?: string }): void {
-  change({ ...next, menu: null });
+  change({ ...next, effort: next.effort ?? carried(state.provider, next.provider ?? state.provider, state.effort), menu: null });
   state.current.pick = state.last = using();
   if (state.current.messages.length) save(state.current);
   keepChoices();
@@ -668,7 +668,7 @@ function rest(helper: Helper): void {
   });
 }
 
-const LINKS: { [id in Id]: (wanted: Wanted) => Link } = { claude: claudeLink, codex: codexLink, antigravity: antigravityLink, openai: (wanted) => openaiLink(wanted, { baseUrl: "", model: wanted.model }) };
+const LINKS: { [id in Id]: (wanted: Wanted) => Link } = { claude: claudeLink, codex: codexLink, antigravity: antigravityLink, openai: (wanted) => openaiLink(wanted, { baseUrl: "" }) };
 
 function helperFor(chat: Chat): Helper {
   // By the time this runs you may be in another chat, with another model.
@@ -679,7 +679,7 @@ function helperFor(chat: Chat): Helper {
   // Antigravity has no tool to read one with.
   const skills = by === "antigravity" ? "" : skillsCatalog(enabledSkills(state.disabledSkills));
   // One that keeps a record can't go on once the chat is in a private window.
-  const key = `${by} ${pick.model} ${effort} ${secret} ${skills}`;
+  const key = `${by} ${pick.model} ${effort} ${secret} ${by === "openai" ? revision() : ""} ${skills}`;
   const old = state.helpers.get(chat.id);
   if (old && !old.dead && (old.run || old.key === key)) {
     if (!old.run) rest(old);
@@ -699,8 +699,8 @@ function helperFor(chat: Chat): Helper {
   }
   chat.by = by;
   const { storageDir } = paths() as { storageDir: string };
-  const link = LINKS[by]({ session: chat.session, model: modelOf(pick)?.full ?? pick.model, effort, folder: `${storageDir}/${FOLDER}`, private: secret, skills });
-  const helper: Helper = { link, local: null, by, chat, key, skills, pid: 0, dead: false, run: null, stderr: "", splitter: new LineSplitter(), rest: null, ready: Promise.resolve(), tools: Promise.resolve(), naming: false, named: 0 };
+  const wanted: Wanted = { session: chat.session, model: modelOf(pick)?.full ?? pick.model, effort, folder: `${storageDir}/${FOLDER}`, private: secret, skills, room: modelOf(pick)?.room };
+  const helper: Helper = { link: LINKS[by](wanted), local: null, by, chat, key, wanted, pid: 0, dead: false, run: null, stderr: "", splitter: new LineSplitter(), rest: null, ready: Promise.resolve(), tools: Promise.resolve(), naming: false, named: 0 };
   state.helpers.set(chat.id, helper);
   helper.ready = launch(helper);
   helper.ready.catch(() => {
@@ -718,12 +718,14 @@ async function launch(helper: Helper): Promise<void> {
     await mkdir(FOLDER, { recursive: true });
     if (helper.dead) return;
     if (helper.by === "openai") {
-      const kept = await readEndpoint();
-      const pick = helper.chat === state.current ? using() : (helper.chat.pick ?? using());
-      const local = openaiLink({ session: "", model: kept.model, effort: effortOf(pick), folder: "", private: helper.chat.private === true, skills: helper.skills }, { baseUrl: kept.baseUrl, model: kept.model, apiKey: await keyOf(), effort: effortOf(pick) });
+      const baseUrl = (await configured()) ? (await readEndpoint()).baseUrl : "";
+      const local = openaiLink(helper.wanted, { baseUrl, apiKey: await keyOf(baseUrl) });
       helper.link = local;
       helper.local = local;
-      local.start((events) => heard(helper, events));
+      local.start((events) => {
+        heard(helper, events);
+        if (helper.run) follow(helper.chat);
+      });
       return;
     }
     const child = await startProgram(helper.link.program, helper.link.args, { cwd: FOLDER });
@@ -1223,6 +1225,8 @@ async function ask(text: string, along: Asked): Promise<void> {
     let skills = "";
     // Antigravity has no tool to read one with, so those you call go along whole. By now you may be in another chat, with another model.
     const whole = run.helper?.by === "antigravity";
+    // A custom server remembers nothing from one question to the next.
+    if (run.helper?.by === "openai") chat.skills = undefined;
     if (whole) skills = called.map((skill) => skillBlock(skill.name, skill.body)).join("\n\n");
     else {
       const fitting = skillsForMessage(here, text, [...(page ? [page.url] : []), ...added.map((one) => one.url)]);

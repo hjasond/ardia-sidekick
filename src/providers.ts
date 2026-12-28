@@ -2,7 +2,7 @@
 // or a custom OpenAI-compatible server. This plugin never sees a password. An optional API key for that server
 // is kept in the Keychain, never in plugin storage.
 export type Id = "claude" | "codex" | "antigravity" | "openai";
-export type Model = { id: string; name: string; full: string; about: string; efforts: string[]; usual: string; older: boolean };
+export type Model = { id: string; name: string; full: string; about: string; efforts: string[]; usual: string; older: boolean; room?: number };
 export type Account = { state: "checking" | "missing" | "out" | "in" | "broken"; who: string; plan: string; problem: string; at: number };
 export type Provider = { id: Id; name: string; program: string; site: string; install: string; signIn: string; guide: string; less: string; trial?: boolean };
 
@@ -85,6 +85,10 @@ export function claudeModels(list: unknown): Model[] {
   );
 }
 
+// How many tokens a chat can have. There is no agreed name for it.
+const ROOM = ["context_length", "max_model_len", "max_context_length", "context_window", "context_size"];
+const roomIn = (item: Fields): number => [...ROOM.map((name) => item[name]), fields(item.meta).n_ctx].find((size): size is number => typeof size === "number" && size > 0) ?? 0;
+
 // A custom server may advertise reasoning.supported_efforts. "default" means leave reasoning_effort out, so a server that doesn't know the field still answers.
 export function openaiModels(list: unknown): Model[] {
   return once(
@@ -93,7 +97,7 @@ export function openaiModels(list: unknown): Model[] {
       const reasoning = fields(item.reasoning);
       const advertised = Array.isArray(reasoning.supported_efforts) ? reasoning.supported_efforts.map(words).filter((effort) => effort && effort !== "default") : [];
       const efforts = ["default", ...(advertised.length ? advertised : OPENAI_EFFORTS.filter((effort) => effort !== "default"))];
-      return { id, name: id, full: id, about: words(item.owned_by), efforts: efforts.filter((effort, index) => efforts.indexOf(effort) === index), usual: "default", older: false };
+      return { id, name: id, full: id, about: words(item.owned_by), efforts: efforts.filter((effort, index) => efforts.indexOf(effort) === index), usual: "default", older: false, ...(roomIn(item) ? { room: roomIn(item) } : {}) };
     }),
   );
 }

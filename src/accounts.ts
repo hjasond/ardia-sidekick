@@ -8,7 +8,7 @@ import { AGY, AGY_ARGS, greet, signInto, sit } from "./antigravity";
 import { change, state, using } from "./chat";
 import { FOLDER, LineSplitter, PROGRAM, QUIET, claudeAsk } from "./claude";
 import { CODEX, CODEX_ARGS, HELLO, codexLimits } from "./codex";
-import { configured, fallbackModel, keyOf as openaiKey, listModels, read as readEndpoint } from "./endpoint";
+import { carried, configured, fallbackModel, forget, isOff, keyOf as openaiKey, listModels, read as readEndpoint, saveOff } from "./endpoint";
 import { heard, say } from "./link";
 import { lookAgain, notFound, start } from "./programs";
 import { PROVIDERS, antigravityModels, claudeAccount, claudeModels, codexAccount, codexModels, fields, isId, words } from "./providers";
@@ -193,7 +193,10 @@ function readPlan(): void {
     .then(() => change({ reading: false }));
 }
 
-const LOOK: { [id in Id]: () => Promise<Account> } = {
+// The server the list of custom models came from, once one was asked.
+let listed = "";
+
+const LOOK: { [id in Id]: (latest: () => boolean) => Promise<Account> } = {
   async claude() {
     const out = await (await Asked.start(PROGRAM, ["--setting-sources", "", "auth", "status"])).all();
     const from = out.indexOf("{");
@@ -232,13 +235,17 @@ const LOOK: { [id in Id]: () => Promise<Account> } = {
       app.close();
     }
   },
-  async openai() {
-    if (!(await configured())) return plain("out", "Add a Base URL and a model name.");
-    const kept = await readEndpoint();
-    const models = await listModels(kept.baseUrl, await openaiKey());
-    learn("openai", models.length ? models : [fallbackModel(kept.model)]);
-    if (!state.models.openai.some((model) => model.id === kept.model)) learn("openai", [...state.models.openai, fallbackModel(kept.model)]);
-    return { state: "in", who: kept.model, plan: "", problem: "", at: now() };
+  async openai(latest) {
+    if (!(await configured())) return plain("out", isOff() ? "" : "Add a Base URL and a model name.");
+    const { baseUrl, model } = await readEndpoint();
+    const { models, problem, refused } = await listModels(baseUrl, await openaiKey(baseUrl));
+    if (!latest()) return plain("checking");
+    // A server that is off for a while keeps the list it had, and so the model each chat uses.
+    const all = models.length ? models : !listed || listed === baseUrl ? state.models.openai : [];
+    listed = baseUrl;
+    learn("openai", all.some((one) => one.id === model) ? all : [...all, fallbackModel(model)]);
+    if (refused) return plain("out", problem);
+    return { state: "in", who: model, plan: models.length || problem ? "" : "Not tried yet", problem, at: now() };
   },
 };
 
@@ -247,18 +254,21 @@ export function check(id: Id, again = false): Promise<void> {
   if (again) lookAgain();
   const had = state.accounts[id];
   const busy = looking.get(id);
-  if (busy) return busy;
+  // The address of a custom server can be another one than when that look began, so it starts over.
+  if (busy && !(again && id === "openai")) return busy;
   if (!again && had && had.state !== "checking" && now() - had.at < FRESH) return Promise.resolve();
   if (!had) state.accounts[id] = plain("checking");
-  const job = LOOK[id]()
+  const job: Promise<void> = LOOK[id](() => looking.get(id) === job)
     .catch((error: unknown) => {
       const text = error instanceof Error ? error.message : String(error);
       return notFound(error) || /not found/i.test(text) ? plain("missing") : plain("broken", words(text));
     })
     .then((account) => {
+      if (looking.get(id) !== job) return looking.get(id);
       looking.delete(id);
       state.accounts[id] = account;
-      if ((account.state === "in" || (id !== "claude" && account.state === "out")) && state.setup === id) state.setup = null;
+      // What a custom server said is told in its own form, so that one stays open.
+      if (id !== "openai" && (account.state === "in" || (id !== "claude" && account.state === "out")) && state.setup === id) state.setup = null;
       settle();
       if (id === "claude" && account.state === "in" && (!greeting || state.settings)) readPlan();
       change({});
@@ -266,6 +276,22 @@ export function check(id: Id, again = false): Promise<void> {
     });
   looking.set(id, job);
   return job;
+}
+
+export async function turnCustom(on: boolean): Promise<void> {
+  await saveOff(!on);
+  if (on) state.accounts.openai = plain("checking");
+  change({});
+  await check("openai", true);
+}
+
+export async function forgetCustom(): Promise<void> {
+  await forget();
+  listed = "";
+  state.models.openai = [];
+  if (state.usual?.provider === "openai") state.usual = null;
+  await check("openai", true);
+  state.keepChoices?.();
 }
 
 export const checkAll = (): void => PROVIDERS.forEach(({ id }) => void check(id));
@@ -373,7 +399,7 @@ export function settle(): void {
   const at = ready(state.provider) ? state.provider : PROVIDERS.find((one) => ready(one.id))?.id;
   if (!at) return;
   const next = state.models[at].find((model) => isShown(at, model)) ?? state.models[at][0];
-  if (next) Object.assign(state, { provider: at, model: next.id });
+  if (next) Object.assign(state, { provider: at, model: next.id, effort: carried(state.provider, at, state.effort) });
 }
 
 export function flip(id: Id, model: Model): void {
@@ -383,7 +409,7 @@ export function flip(id: Id, model: Model): void {
   state.picks = { ...state.picks, [keyOf(id, model)]: !on };
   if (on && id === state.provider && model.id === state.model) {
     const next = others.find((one) => one.id === id) ?? others[0];
-    Object.assign(state, { provider: next.id, model: next.other.id });
+    Object.assign(state, { provider: next.id, model: next.other.id, effort: carried(state.provider, next.id, state.effort) });
     state.current.pick = state.last = using();
     state.keepChoices?.();
   }

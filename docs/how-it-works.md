@@ -88,7 +88,8 @@ A chat with your own Claude Code beside the page, in Ardia's look. Codex and Ant
   - Every chat keeps its own model. A new one starts with the default, or with the last one used when there is none.
 - Four can answer (`src/providers.ts`). Claude Code, Codex and Antigravity each go through their own program on this Mac and
   their own sign-in (`src/accounts.ts`). This plugin sees no password, and writes down only which ones are ready and their models.
-  A custom API key, if there is one, stays in the Keychain (`src/endpoint.ts`).
+  A custom API key, if there is one, stays in the Keychain together with its server, and no other server is sent it
+  (`src/endpoint.ts`).
   - Claude Code (`src/claude.ts`). Its own list fills the menu, so new models appear by themselves.
   - Codex, through `codex app-server` (`src/codex.ts`). It gets the same page tools as Claude, asked in the same way. Its
     shell, file tools, plugins and own MCP servers are off, and anything else it asks to do is declined.
@@ -97,7 +98,8 @@ A chat with your own Claude Code beside the page, in Ardia's look. Codex and Ant
     refused, and an answer is stopped as soon as it runs a command or changes a file. Not in private windows: it always keeps a record.
   - Custom API (`src/openai.ts`) talks to a server you choose over `ardia/net`. It uses the same page tools as Claude, asked
     in the same way. The chat keeps no session of its own, so each question carries the story so far. A picture from `see_page`
-    goes in a later user message, because many of these servers refuse images in a tool result.
+    goes in a later user message, because many of these servers refuse images in a tool result. A model that refuses pictures or
+    tools is asked again without them. A tool call whose arguments can't be read is never run.
   - Changing who answers in the middle of a chat sends the chat so far along with the next question.
   - Codex's page tools (`dynamicTools`) are still marked experimental by OpenAI, so a later Codex can change them.
 - While it's open it sees the page in front and the text you highlight there. Nothing is sent to Claude
@@ -170,6 +172,11 @@ a plugin's box: `src/typing.tsx` draws what you type and `src/keys.ts` works out
 
 `node test/bench.mjs` times drawing, typing, saving and switching tabs, and counts the calls to Ardia. Run it before and after a change.
 It uses a stand-in for Ardia and Node without its compiler, so compare the numbers with each other, not with what you feel.
+
+## Trying Custom API without a server
+
+`node test/server.mjs` is a stand-in that listens on this Mac only. It prints the Base URL to put in the settings and a list of
+models. Each one does one thing, such as reading the page, turning down pictures or stopping halfway. With `--key secret` it wants that key.
 
 ## Checking a new version of Ardia
 

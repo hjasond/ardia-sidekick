@@ -23,6 +23,7 @@ function run(cmd, args, env = {}) {
 const hosts = ["process", "tabs", "storage", "fs", "clipboard", "shortcuts", "chrome", "cdp", "theme"].map(
   (part) => `--alias:ardia/${part}=${join(here, "bench-host.ts")}`,
 );
+hosts.push(`--alias:ardia/net=${join(here, "net.ts")}`, `--alias:ardia/secrets=${join(here, "secrets.ts")}`);
 
 const buildCode = await run(esbuild, [
   join(here, "bench.ts"),

@@ -3,8 +3,8 @@ import { Animated, Icon, TextInput } from "ardia/widgets";
 import { writeText } from "ardia/clipboard";
 import { open } from "ardia/tabs";
 import { dark as isDark } from "./look";
-import { check, flip, isShown, keyOf, learn, setUp, showSettings, signIn, signedIn, stopSigning } from "./accounts";
-import { fallbackModel, keyOf as readKey, listModels, read as readEndpoint, save as saveEndpoint } from "./endpoint";
+import { check, flip, forgetCustom, isShown, keyOf, setUp, showSettings, signIn, signedIn, stopSigning, turnCustom } from "./accounts";
+import { carried, fallbackModel, forgetKey, isOff, isSaved, keyOf as readKey, keyedServer, listModels, read as readEndpoint, save as saveEndpoint, saveEffort, serverOf } from "./endpoint";
 import { after } from "./after";
 import { change, choose, effortOf, modelOf, onChatPage, setUsual, state, toggleCareful, toggleSkill } from "./chat";
 import { CLI_OFF, cli, watchCli } from "./drive";
@@ -15,7 +15,7 @@ import { smudge, smudgeSize } from "./smudge";
 import { PROVIDERS, effortCalled, provider } from "./providers";
 import type { Account, Id, Model, Provider } from "./providers";
 import { until } from "./time";
-import { takeKeys } from "./typing";
+import { handOver, takeKeys } from "./typing";
 import { rests } from "./usage";
 import type { Rest } from "./usage";
 
@@ -56,79 +56,130 @@ function again(id: Id): void {
   });
 }
 
-const custom = { baseUrl: "", key: "", model: "", effort: "default", note: "", busy: "", hasKey: false, picking: false };
+type Custom = { baseUrl: string; key: string; folded: boolean; model: string; models: Model[]; effort: string; note: string; busy: string; keyed: string; picking: "model" | "effort" | null };
+const custom: Custom = { baseUrl: "", key: "", folded: false, model: "", models: [], effort: "default", note: "", busy: "", keyed: "", picking: null };
 async function fillCustom(): Promise<void> {
   const kept = await readEndpoint();
-  custom.baseUrl = kept.baseUrl;
-  custom.model = kept.model;
-  custom.effort = kept.effort || "default";
-  custom.key = "";
-  custom.hasKey = !!(await readKey());
-  custom.note = "";
-  custom.picking = false;
+  Object.assign(custom, { baseUrl: kept.baseUrl, key: "", folded: false, model: kept.model, models: [], effort: kept.effort, note: "", keyed: await keyedServer(), picking: null });
 }
 
-async function keepCustom(): Promise<void> {
-  custom.busy = "Saving…";
-  custom.note = "";
+async function busyWith(busy: string, job: () => Promise<string>): Promise<void> {
+  if (custom.busy) return;
+  Object.assign(custom, { busy, note: "", folded: custom.key !== "", picking: null });
   change({});
-  try {
-    await saveEndpoint({ baseUrl: custom.baseUrl, model: custom.model, apiKey: custom.key ? custom.key : undefined, effort: custom.effort });
-    custom.key = "";
-    custom.hasKey = !!(await readKey());
+  custom.note = await job().catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
+  custom.busy = "";
+  change({});
+}
+
+const keepCustom = () =>
+  busyWith("Checking…", async () => {
+    await saveEndpoint({ baseUrl: custom.baseUrl, model: custom.model, apiKey: custom.key, effort: custom.effort });
+    Object.assign(custom, { key: "", folded: false, keyed: await keyedServer() });
     await check("openai", true);
-    custom.note = signedIn("openai") ? "Ready." : state.accounts.openai?.problem || "Saved.";
-  } catch (error) {
-    custom.note = error instanceof Error ? error.message : String(error);
-  }
-  custom.busy = "";
-  change({});
-}
+    const account = state.accounts.openai;
+    if (account?.problem) return account.problem;
+    return account?.plan ? "Saved. This server doesn't list its models, so ask something to see if it works." : "Ready.";
+  });
 
-async function loadCustom(): Promise<void> {
-  custom.busy = "Loading…";
-  custom.note = "";
-  change({});
-  try {
-    const models = await listModels(custom.baseUrl, custom.key || (await readKey()));
-    if (models.length) {
-      learn("openai", models);
-      if (!custom.model) custom.model = models[0].id;
-      custom.note = models.length === 1 ? "1 model." : `${models.length} models.`;
-    } else custom.note = "The server didn't list models. Type the model name yourself.";
-  } catch (error) {
-    custom.note = error instanceof Error ? error.message : "The server didn't list models. Type the model name yourself.";
-  }
-  custom.busy = "";
-  change({});
-}
+// Only for this form. The menus get their list from the server that is saved.
+const loadCustom = () =>
+  busyWith("Loading…", async () => {
+    const { models, problem } = await listModels(custom.baseUrl, custom.key.trim() || (await readKey(custom.baseUrl)));
+    custom.models = models;
+    if (!models.length) return problem || "The server didn't list models. Type the model name yourself.";
+    if (custom.model) custom.picking = "model";
+    else custom.model = models[0].id;
+    return models.length === 1 ? "1 model." : `${models.length} models.`;
+  });
+
+const dropKey = () =>
+  busyWith("Removing…", async () => {
+    await forgetKey();
+    custom.keyed = "";
+    return "The key is gone from the Keychain.";
+  });
+
+const dropCustom = () =>
+  busyWith("Removing…", async () => {
+    await forgetCustom();
+    await fillCustom();
+    return "Removed.";
+  });
 
 function Box(props: { value: string; placeholder: string; onChange: (value: string) => void }) {
-  return <TextInput class="w-full h-[28px] px-[10px] rounded-[8px] border-0 bg-foreground/6 text-[13px] leading-[16px] text-foreground" placeholder={props.placeholder} value={props.value} onChange={props.onChange} />;
+  return (
+    // The keyboard is with a hidden pop-up until a click hands it over, as in the drawer.
+    <div class="w-full" onMouseDown={handOver}>
+      <TextInput class="w-full h-[28px] px-[10px] rounded-[8px] border-0 bg-foreground/6 text-[13px] leading-[16px] text-foreground" placeholder={props.placeholder} value={props.value} onChange={props.onChange} />
+    </div>
+  );
+}
+
+// Ardia's text field can't hide what is in it. So a key that was pasted folds away at once, and a typed one when it is used.
+function wroteKey(key: string): void {
+  custom.folded = key.length - custom.key.length > 8;
+  custom.key = key;
+  change({});
+}
+
+function Key() {
+  const kept = custom.keyed !== "" && custom.keyed === serverOf(custom.baseUrl);
+  if (custom.folded)
+    return (
+      <Field onPress={() => (Object.assign(custom, { key: "", folded: false }), change({}))}>
+        <div class="flex-1 min-w-0 truncate text-[13px] leading-[16px] text-foreground">{`API key ••••${custom.key.length > 12 ? custom.key.trim().slice(-4) : ""}`}</div>
+        <Icon name="xmark" size={10} color="muted" />
+      </Field>
+    );
+  return <Box value={custom.key} placeholder={kept ? "API key saved in the Keychain" : "API key, if the server wants one"} onChange={wroteKey} />;
 }
 
 function Custom() {
+  const pick = (what: "model" | "effort") => () => change((Object.assign(custom, { picking: custom.picking === what ? null : what }), {}));
+  // Whoever empties the address wants to be rid of it.
+  if (isSaved() && !custom.baseUrl.trim())
+    return (
+      <div class="flex flex-col gap-[8px] w-full pl-[44px] pr-[12px] pb-[12px]">
+        <Box value={custom.baseUrl} placeholder="http://localhost:11434/v1" onChange={(baseUrl) => ((custom.baseUrl = baseUrl), change({}))} />
+        <Note text="Remove forgets the address, the model and the API key, and takes its models out of the menu. To only turn it off for a while, use the switch." />
+        <div class="flex flex-row flex-wrap items-center gap-[8px] w-full">
+          <PushButton text={custom.busy || "Remove"} strong onPress={() => void dropCustom()} />
+          <PushButton text="Cancel" onPress={() => void fillCustom().then(() => change({}))} />
+        </div>
+      </div>
+    );
+  const efforts = ([...custom.models, ...state.models.openai].find((one) => one.id === custom.model) ?? fallbackModel(custom.model || "model")).efforts;
   return (
     <div class="flex flex-col gap-[8px] w-full pl-[44px] pr-[12px] pb-[12px]">
-      <Note text="A server that speaks the OpenAI API. The address and model stay on this Mac. An API key, if you need one, goes in the Keychain." />
+      <Note text="A server that speaks the OpenAI API. The address and model stay on this Mac. An API key, if you need one, goes in the Keychain and only to the server you enter it for." />
       <Box value={custom.baseUrl} placeholder="http://localhost:11434/v1" onChange={(baseUrl) => ((custom.baseUrl = baseUrl), change({}))} />
-      <Box value={custom.key} placeholder={custom.hasKey ? "API key saved in the Keychain" : "API key, if the server wants one"} onChange={(key) => ((custom.key = key), change({}))} />
+      <Key />
       <Box value={custom.model} placeholder="Model name" onChange={(model) => ((custom.model = model), change({}))} />
+      {custom.models.length > 1 ? (
+        <div class="flex flex-row items-center w-full">
+          <div class="flex-1 text-[13px] leading-[16px] text-foreground">Models on this server</div>
+          <PopUp text={custom.models.some((one) => one.id === custom.model) ? custom.model : "Pick one"} onPress={pick("model")} />
+        </div>
+      ) : null}
+      {custom.picking === "model"
+        ? custom.models.map(({ id }) => <Choice key={id} text={id} picked={id === custom.model} onPress={() => (Object.assign(custom, { model: id, picking: null }), change({}))} />)
+        : null}
       <div class="flex flex-row items-center w-full">
         <div class="flex-1 text-[13px] leading-[16px] text-foreground">Thinking</div>
-        <PopUp text={effortCalled(custom.effort)} onPress={() => ((custom.picking = !custom.picking), change({}))} />
+        <PopUp text={effortCalled(custom.effort)} onPress={pick("effort")} />
       </div>
-      {custom.picking
-        ? (state.models.openai.find((one) => one.id === custom.model) ?? fallbackModel(custom.model || "model")).efforts.map((effort) => (
+      {custom.picking === "effort"
+        ? efforts.map((effort) => (
             <Choice
               key={effort}
               text={effortCalled(effort)}
               picked={effort === custom.effort}
               onPress={() => {
-                custom.effort = effort;
-                custom.picking = false;
+                Object.assign(custom, { effort, picking: null });
                 change({});
-                if (custom.baseUrl && custom.model) void saveEndpoint({ baseUrl: custom.baseUrl, model: custom.model, effort }).catch(() => {});
+                // Only the level: the address and the key are kept when Check is pressed.
+                void saveEffort(effort).catch(() => {});
                 if (state.usual?.provider === "openai") setUsual({ ...state.usual, effort });
                 if (state.provider === "openai" && !state.current.messages.length) choose({ effort });
               }}
@@ -137,8 +188,9 @@ function Custom() {
         : null}
       {custom.note ? <Note text={custom.note} /> : null}
       <div class="flex flex-row flex-wrap items-center gap-[8px] w-full">
-        <PushButton text={custom.busy === "Loading…" ? "Loading…" : "Load models"} onPress={() => void loadCustom()} />
-        <PushButton text={custom.busy === "Saving…" ? "Checking…" : "Check"} strong onPress={() => void keepCustom()} />
+        <PushButton text={custom.busy === "Loading…" ? custom.busy : "Load models"} onPress={() => void loadCustom()} />
+        <PushButton text={custom.busy === "Checking…" ? custom.busy : "Check"} strong onPress={() => void keepCustom()} />
+        {custom.keyed ? <PushButton text={custom.busy === "Removing…" ? custom.busy : "Remove Key"} onPress={() => void dropKey()} /> : null}
       </div>
     </div>
   );
@@ -170,7 +222,7 @@ function standing(of: Provider, account: Account): string {
   if (account.problem) return account.problem;
   if (account.state === "checking") return "Checking…";
   if (account.state === "missing") return "Not on this Mac yet";
-  if (account.state === "out") return of.id === "openai" ? "Not set up yet" : "Not signed in";
+  if (account.state === "out") return of.id !== "openai" ? "Not signed in" : isSaved() && isOff() ? "Off" : "Not set up yet";
   return account.who || "Signed in";
 }
 
@@ -248,13 +300,14 @@ function Person(props: { of: Provider; first: boolean; wide?: boolean }) {
   const setUp = () => change({ setup: wide ? null : of.id });
   const act = () => {
     if (signing) return <PushButton text="Cancel" onPress={stopSigning} />;
+    if (of.id === "openai") return <PushButton text={wide ? "Close" : isSaved() ? "Change" : "Set Up"} onPress={setUp} />;
     if (account.state === "missing") return <PushButton text={wide ? "Close" : "Set Up"} onPress={setUp} />;
-    if (account.state === "out") return <PushButton text={wide ? "Close" : of.id === "openai" ? "Set Up" : "Sign In"} onPress={of.id === "claude" || of.id === "openai" ? setUp : () => void signIn(of.id)} />;
+    if (account.state === "out") return <PushButton text={wide ? "Close" : "Sign In"} onPress={of.id === "claude" ? setUp : () => void signIn(of.id)} />;
     if (account.state === "broken") return <PushButton text="Try Again" onPress={() => void check(of.id, true)} />;
-    if (of.id === "openai") return <PushButton text={wide ? "Close" : "Change"} onPress={setUp} />;
     return null;
   };
-  const named = account.state === "in" && !signing && !account.problem && account.who.includes("@");
+  // Some custom models have an @ in their name.
+  const named = of.id !== "openai" && account.state === "in" && !signing && !account.problem && account.who.includes("@");
   return (
     <div class="flex flex-col w-full">
       <Row
@@ -266,6 +319,11 @@ function Person(props: { of: Provider; first: boolean; wide?: boolean }) {
         under={named ? <Address of={of.id} text={account.who} wide={props.wide} /> : null}
       >
         {act()}
+        {of.id === "openai" && isSaved() ? (
+          <div class="shrink-0 flex items-center h-[28px] cursor-pointer" onClick={() => void turnCustom(isOff()).catch(() => {})}>
+            <Switch on={!isOff()} />
+          </div>
+        ) : null}
       </Row>
       {account.state === "in" && !signing ? <LimitsOf of={of.id} wide={props.wide} /> : null}
       {wide && !signing ? <Setup of={of} account={account} /> : null}
@@ -276,7 +334,7 @@ function Person(props: { of: Provider; first: boolean; wide?: boolean }) {
 const LAST = "Last used";
 function NewChats(props: { on: Provider[] }) {
   const { usual, picking } = state;
-  const model = usual ? modelOf(usual) : undefined;
+  const model = usual && signedIn(usual.provider) ? modelOf(usual) : undefined;
   const efforts = model?.efforts ?? [];
   const several = props.on.length > 1;
   const flipTo = (what: "model" | "effort") => () => change({ picking: picking === what ? null : what });
@@ -295,7 +353,7 @@ function NewChats(props: { on: Provider[] }) {
               text={one.name}
               icon={several ? <Mark of={of} size={13} /> : null}
               picked={usual?.provider === of && usual.model === one.id}
-              onPress={() => setUsual({ provider: of, model: one.id, effort: usual?.effort ?? state.effort })}
+              onPress={() => setUsual({ provider: of, model: one.id, effort: carried(usual?.provider ?? state.provider, of, usual?.effort ?? state.effort) })}
             />
           ))}
         </Choices>

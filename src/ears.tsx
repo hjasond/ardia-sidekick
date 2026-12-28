@@ -13,7 +13,8 @@ let pressed: Spot = { x: 0, y: 0 };
 // A click on the chat page can take the keyboard away, so take it back, but not after dragging over text to pick it.
 function clicked(at: Spot): void {
   if (Math.abs(at.x - pressed.x) + Math.abs(at.y - pressed.y) > 4) return;
-  after(0, () => void (onChatPage() && takeKeys(true)));
+  // In the settings a text field that was clicked keeps it.
+  after(0, () => void (onChatPage() && (state.keys || !state.settings) && takeKeys(true)));
 }
 
 // Its own view on purpose: a key that lands while a view is being redrawn is lost, and this one hardly ever is.
