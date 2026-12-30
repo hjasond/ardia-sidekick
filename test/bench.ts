@@ -606,7 +606,33 @@ results.push({
   callsDetail: summarizeCalls(),
 });
 
-// 10. Real multi-step tool run: 5 ardia hover calls on same tab -> measure tabs.hold spawns
+// 10. A selection over several answers, in a long chat full of steps and words among them
+{
+  const now = Date.now();
+  const said = "The ferry to Naoshima leaves at 7:40 from pier 2 and costs 900 yen. ";
+  const messages = Array.from({ length: 100 }, (_, turn) => [
+    { role: "user", text: `question ${turn}`, at: now },
+    { role: "assistant", text: said.repeat(3), at: now, endedAt: now, steps: Array.from({ length: 12 }, (_, step) => (step % 2 ? `Searched for ferry ${step}` : { text: said + step })) },
+  ]).flat();
+  Object.assign(state, { current: { ...chat.blank(false), messages }, opened: Object.fromEntries(messages.map((_, at) => [at, true])) });
+  resetBenchMetrics();
+  pressOn(messages.at(-9)!, 0, { clickCount: 1, modifiers: { shift: false } } as any);
+  reach(messages.at(-1)!, 5);
+  const r10 = measure(() => flattenTree(Panel({}, noopCx)), 60, 10);
+  unselect();
+  state.opened = {};
+  results.push({
+    name: "redraw: selection over 5 answers full of steps (Panel, 100 turns)",
+    medianMs: r10.median,
+    p95Ms: r10.p95,
+    detail: `${messages.length} messages, 12 steps each`,
+    hostCalls: Math.round(totalHostCalls() / 70),
+    bytesWritten: 0,
+    callsDetail: summarizeCalls(),
+  });
+}
+
+// 11. Real multi-step tool run: 5 ardia hover calls on same tab -> measure tabs.hold spawns
 {
   state.tab = twoHundredTabs[0];
   state.open = true;

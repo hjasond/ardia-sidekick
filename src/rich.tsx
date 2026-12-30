@@ -4,7 +4,8 @@ import { writeText } from "ardia/clipboard";
 import { Animated, Icon, Markdown } from "ardia/widgets";
 import { after } from "./after";
 import type { Timer } from "./after";
-import { change, soon, state } from "./chat";
+import { change, soon, state, textsOf } from "./chat";
+import type { Message } from "./chat";
 import { scaled } from "./size/scale";
 import { ITEM, blocks, plain, level } from "./markdown";
 import type { Block, Piece } from "./markdown";
@@ -22,7 +23,7 @@ const inkOf = (owner: object, flow: Flow | null = null): Ink => ({ owner, awake:
 // Any faster, or with Ardia's "ease-out", a word is a third there in its first frame and all but done 100 ms later: nobody sees that.
 // An Animated starts out as what it is first drawn as, so a new word is drawn once unseen, and then again to let it come.
 // `done` words are there for good. The ones after that came in `fresh` groups, each lit from the second time it is drawn.
-type Flow = { seen: number; done: number; turn: number; growing: boolean; fresh: { to: number; lit: number }[]; due: Timer | null };
+type Flow = { part: number; seen: number; done: number; turn: number; growing: boolean; fresh: { to: number; lit: number }[]; due: Timer | null };
 const FADE = 500;
 // By then Ardia has drawn the last step of it too.
 const FADED = FADE + 50;
@@ -31,16 +32,16 @@ const MIDWAY = 120;
 const flows = [new WeakMap<object, Flow>(), new WeakMap<object, Flow>()];
 
 // The newest answer stays drawn word by word when it's done, or its lines would move a little just as you start to read.
-function flowOf(owner: object, growing: boolean, big: boolean): Flow | null {
+function flowOf(owner: object, growing: boolean, big: boolean, part: number): Flow | null {
   const had = flows[+big].get(owner);
-  if (had) {
+  if (had?.part === part) {
     const all = of[0]?.messages;
     if (growing || !all || all[all.length - 1] === owner) return had;
     flows[+big].delete(owner);
     return null;
   }
   if (!growing) return null;
-  const flow: Flow = { seen: 0, done: 0, turn: 0, growing, fresh: [], due: null };
+  const flow: Flow = { part, seen: 0, done: 0, turn: 0, growing, fresh: [], due: null };
   flows[+big].set(owner, flow);
   return flow;
 }
@@ -306,7 +307,7 @@ type Kept = { block: Block; from: number; to: number; look: string; view: unknow
 type Read = { source: string; units: number; blocks: Kept[]; hasCode: boolean; hasItems: boolean; viewLook: string; view: unknown };
 const kept = [new WeakMap<object, Read>(), new WeakMap<object, Read>()];
 const saidKept = [new WeakMap<object, { look: string; view: unknown }>(), new WeakMap<object, { look: string; view: unknown }>()];
-type ChatLike = { messages?: object[] };
+type ChatLike = { messages?: Message[] };
 let of: ChatLike[] = [];
 
 // Keep up to 3 active chats cached (drawer + normal chat page + private chat page) and evict only the oldest chat's messages.
@@ -323,7 +324,7 @@ export function keepOnly(chat: ChatLike): void {
   while (of.length > 3) {
     const gone = of.pop();
     if (gone?.messages) {
-      for (const message of gone.messages) {
+      for (const message of gone.messages.flatMap(textsOf)) {
         kept[0].delete(message);
         kept[1].delete(message);
         saidKept[0].delete(message);
@@ -380,13 +381,14 @@ export function stableLength(source: string): number {
   return cut;
 }
 
-export function Rich(props: { owner: object; source: string; growing: boolean; big?: boolean }) {
-  const { owner, source, growing, big = false } = props;
+// `part` goes up when an answer starts over, because what it said so far became part of the work.
+export function Rich(props: { owner: object; source: string; growing: boolean; big?: boolean; part?: number }) {
+  const { owner, source, growing, big = false, part = 0 } = props;
   const read = readUp(owner, source, growing, big);
   const tail = read.source.length < source.length ? blocks(source.slice(read.source.length)) : [];
   // A list goes on from what is kept into what isn't yet, and its numbers line up all the way.
   if (tail[0]?.kind === "item") level([...read.blocks.map((one) => one.block), ...tail]);
-  const flow = flowOf(owner, growing, big);
+  const flow = flowOf(owner, growing, big, part);
   if (flow) flowOn(flow, tail.reduce((sum, block) => sum + count(block), read.units), growing);
   const ink = inkOf(owner, flow);
   const complete = !growing && read.source.length === source.length;

@@ -7,7 +7,7 @@ import { after } from "./after";
 import { dark as isDark } from "./look";
 import { menuModels } from "./accounts";
 import { PushButton, onInk } from "./form";
-import { MAX_ADDED, SHOWN, asking, attached, branch, busy, change, chatsHere, choose, deleteChat, dropHighlight, edit, effortNow, highlighted, keepChoices, leaveEdit, limitsNow, modelNow, openChat, openTabs, originOf, ours, pageOf, redraw, retry, send, showUsage, state, sticks, stop, toggleTab, usePage } from "./chat";
+import { MAX_ADDED, SHOWN, asking, attached, branch, busy, change, chatsHere, choose, deleteChat, dropHighlight, edit, effortNow, goingOn, highlighted, isAlong, isOpened, keepChoices, leaveEdit, lettersOf, limitsNow, modelNow, openChat, openTabs, originOf, ours, pageOf, redraw, retry, send, showUsage, state, sticks, stop, toggleTab, usePage } from "./chat";
 import type { Added, Chat, Desk, Message } from "./chat";
 import { hostOf } from "./claude";
 import { CLI_OFF, cli, watchCli } from "./drive";
@@ -237,6 +237,7 @@ function Sent(props: { message: Message; live: boolean; big?: boolean }) {
 }
 
 const STEPS: [RegExp, string][] = [
+  [/^Thought/, "brain"],
   [/^Read/, "doc.plaintext"],
   [/^Used skill/, "sparkles"],
   [/^Looked/, "eye"],
@@ -248,16 +249,18 @@ const STEPS: [RegExp, string][] = [
   [/^(Went|Reloaded)/, "arrow.clockwise"],
   [/^(Clicked|Double|Chose|Dragged|Ticked|Unticked)/, "cursorarrow"],
 ];
+const underWay = (step: string): string => (step === "Thought" ? "Thinking" : step.replace(/^Searched/, "Searching"));
 const stepIcon = (step: string): string => STEPS.find(([sign]) => sign.test(step))?.[1] ?? "keyboard";
 
 // While the pointer is on the button that floats over the chat, what lies under it doesn't react.
 const clear = (live: boolean, job: () => void) => (live ? () => void (state.over || job()) : undefined);
 
-function Reply(props: { message: Message; id: string; last: boolean; live: boolean; now: number; big?: boolean }) {
-  const { message, id, last, live, now, big } = props;
+function Reply(props: { message: Message; at: number; last: boolean; live: boolean; now: number; big?: boolean }) {
+  const { message, at, last, live, now, big } = props;
   const working = !message.endedAt;
   const steps = message.steps ?? [];
-  const open = state.opened[id] ?? working;
+  const current = working && !message.text ? steps.length - 1 : -1;
+  const open = isOpened(message, at);
   const took = span((message.endedAt ?? now) - message.at - (message.waited ?? 0));
   const status = working && last && asking() ? "Waiting for you" : working ? `Working for ${took}` : message.stopped ? ((message.endedAt ?? 0) - message.at < 500 ? "Stopped" : `Stopped after ${took}`) : `Worked for ${took}`;
   const held = working && last && asking() !== null;
@@ -270,7 +273,7 @@ function Reply(props: { message: Message; id: string; last: boolean; live: boole
     <div class="flex flex-col w-full min-w-0">
       {quiet ? null : <div
         class={`flex flex-row items-center gap-[6px] ${big ? "text-[14px]" : "text-[13px]"} leading-[20px] text-muted ${steps.length ? lit("cursor-pointer") : ""}`}
-        onClick={clear(live && steps.length > 0, () => change({ opened: { ...state.opened, [id]: !open } }))}
+        onClick={clear(live && steps.length > 0, () => change({ opened: { ...state.opened, [at]: !open } }))}
       >
         {working && !message.text && !held ? (
           <Animated opacity={Math.floor(Math.max(0, now - message.at) / 1000) % 2 ? 0.55 : 1} durationMs={950} easing="ease-in-out">
@@ -282,16 +285,20 @@ function Reply(props: { message: Message; id: string; last: boolean; live: boole
         {steps.length ? <Icon name={open ? "chevron.down" : "chevron.right"} size={9} color="muted" /> : null}
       </div>}
       {open
-        ? steps.map((step, index) => (
+        ? steps.map((step, index) => isAlong(step) ? (
+            <div key={index} class="mt-[8px] w-full min-w-0">
+              <Rich owner={step} source={step.text} growing={false} big={big} />
+            </div>
+          ) : (
             <div key={index} class="flex flex-row items-center gap-[9px] mt-[8px] text-[13px] leading-[20px]">
               <Icon name={stepIcon(step)} size={13} color="muted" />
-              <div class={`flex-1 min-w-0 truncate ${working && !message.text && index === steps.length - 1 ? "text-foreground" : "text-muted"}`}>{step}</div>
+              <div class={`flex-1 min-w-0 truncate ${index === current ? "text-foreground" : "text-muted"}`}>{index === current && goingOn() ? underWay(step) : step}</div>
             </div>
           ))
         : null}
       {text ? (
         <div class={`${big ? "mt-[8px]" : "mt-[12px]"} w-full min-w-0`}>
-          <Rich owner={message} source={text} growing={working} big={big} />
+          <Rich owner={message} source={text} growing={working} big={big} part={steps.filter(isAlong).length} />
         </div>
       ) : null}
       {problem ? (
@@ -368,7 +375,7 @@ export function Talk(props: { chat: Chat; live: boolean; now: number; big?: bool
   // An earlier part is left by itself when you ask something new.
   const to = part.of === chat.messages && part.many === chat.messages.length ? part.to : chat.messages.length;
   let from = to;
-  for (let letters = 0; from > 0 && to - from < state.shown; from--) if ((letters += chat.messages[from - 1].text.length) > MOST_SHOWN && from < to) break;
+  for (let letters = 0; from > 0 && to - from < state.shown; from--) if ((letters += lettersOf(chat.messages[from - 1])) > MOST_SHOWN && from < to) break;
   const full = from > 0 && to - from < state.shown;
   const turn = (to: number, shown: number, stick = false) => {
     part = { of: chat.messages, many: chat.messages.length, to };
@@ -411,7 +418,7 @@ export function Talk(props: { chat: Chat; live: boolean; now: number; big?: bool
                   <div>{clock(message.at)}</div>
                 </div>
               ) : null}
-              {message.role === "user" ? <Sent message={message} live={live} big={big} /> : <Reply message={message} id={`${index}`} last={index === chat.messages.length - 1} live={live} now={now} big={big} />}
+              {message.role === "user" ? <Sent message={message} live={live} big={big} /> : <Reply message={message} at={index} last={index === chat.messages.length - 1} live={live} now={now} big={big} />}
               {chat.from?.at === index + 1 ? <Branched chat={chat} live={live} big={big} /> : null}
             </div>
           );

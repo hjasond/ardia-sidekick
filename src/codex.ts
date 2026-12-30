@@ -23,6 +23,7 @@ const bare = (servers: string[]) => ({
   notify: [],
 });
 
+const SEARCH = "Searched the web";
 const seconds = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
 function limit(value: unknown): { minutes: number; limit: Limit } | null {
   const data = fields(value);
@@ -87,6 +88,8 @@ export function codexLink({ session, model, effort, folder, private: hidden, ski
     const item = fields(params.item);
     switch (message.method) {
       case "item/started":
+        if (item.type === "reasoning") return [{ kind: "step", text: "Thought" }];
+        if (item.type === "webSearch") return [{ kind: "step", text: SEARCH }];
         return item.type === "agentMessage" ? [{ kind: "break" }] : [];
       case "item/agentMessage/delta":
         said = true;
@@ -94,7 +97,8 @@ export function codexLink({ session, model, effort, folder, private: hidden, ski
       case "item/completed": {
         if (item.type !== "webSearch") return [];
         const query = words(item.query) || words(fields(item.action).query);
-        return [{ kind: "step", text: query ? `Searched for ${query}` : "Searched the web" }];
+        // Only now does it say what it searched for.
+        return [{ kind: "step", text: query ? `Searched for ${query}` : SEARCH, instead: SEARCH }];
       }
       case "thread/tokenUsage/updated": {
         const usage = fields(params.tokenUsage);

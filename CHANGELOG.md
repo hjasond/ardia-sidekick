@@ -20,6 +20,9 @@
 - Far fewer Allow cards. Pages and links just open, and clicking and typing are asked once for each site in a chat. Sending, buying, deleting
   and the like are still asked every time. *Ask before every step* in the settings brings all the cards back.
 - The words of an answer fade in as they come, instead of popping up.
+- What it says while it works folds away under "Worked for", in between the steps it belongs to. Only the answer itself stays below.
+  When you stop it or something goes wrong, the work stays open.
+- When Claude or Codex thinks, that is one of the steps too. A search says "Searching" until it's done.
 - Long lists stay smooth while they come in, and starting up writes nothing down again that was already saved.
 
 ## 1.3.0

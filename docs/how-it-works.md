@@ -76,6 +76,12 @@ A chat with your own Claude Code beside the page, in Ardia's look. Codex and Ant
   serves as the ruler, and every length goes through `src/size/jsx-runtime.ts` (the first line of each view asks for it).
 - Text can be selected by dragging, by two clicks (a word) or three (a paragraph), and copied with Cmd+C. Ardia has no selectable text
   for plugins, so `src/select.ts` does it word by word: `src/units.ts` says what a word is and how it is copied.
+- What it says before it uses a tool goes in the list of steps (`setAside` in `src/chat.ts`), so "Worked for" has all of it in order and
+  `text` is only the answer. If it says nothing after its last step, the words before that are the answer. What you selected in them goes
+  along (`state.moved`). The work is open while it goes on, and stays open when you stop it or something goes wrong (`isOpened`).
+- Thinking is a step without its words: "Thinking" while it goes on, "Thought" afterwards. A search changes from
+  "Searching" to "Searched" the same way (`underWay` in `src/panel.tsx`, and `goingOn` in `src/chat.ts`). Codex only says what it searched for when a search is over, so
+  until then it's "the web".
 - The words of an answer fade in as they come (`Flow` in `src/rich.tsx`), over half a second. An `Animated` starts
   out as what it is first drawn as, so a new word is drawn once unseen and again to let it in. Only the newest answer is drawn word by
   word. It goes back to whole lines when you ask the next thing, so no text moves while you read it.

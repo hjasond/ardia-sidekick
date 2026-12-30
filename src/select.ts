@@ -1,6 +1,6 @@
 import { after } from "./after";
-import { redraw, state } from "./chat";
-import type { Message } from "./chat";
+import { isOpened, redraw, state, textsOf } from "./chat";
+import type { Along, Message } from "./chat";
 import { answerUnits, around, joined, messageUnits } from "./units";
 import type { Unit } from "./units";
 import { takeKeys } from "./typing";
@@ -22,21 +22,38 @@ let start = { x: 0, y: 0 };
 let awake: object | null = null;
 
 const SAME = 60;
-const place = (spot: Spot): number => state.current.messages.indexOf(spot.owner as Message);
+// Every text in view, from top to bottom.
+const inView = (): (Along | Message)[] => state.current.messages.flatMap((message, at) => (isOpened(message, at) ? textsOf(message) : [message]));
+
+// Where a text stands in the chat, or -1 when it isn't in view. Every text asks this at every redraw, so nothing is listed for it, and the
+// search starts at the end, where most of what is drawn is.
+const ROOM = 1_000_000;
+function place(owner: object): number {
+  const { messages } = state.current;
+  const own = messages.lastIndexOf(owner as Message);
+  if (own >= 0) return (own + 1) * ROOM - 1;
+  const at = messages.findLastIndex(({ steps }) => steps?.includes(owner as Along));
+  return at >= 0 && isOpened(messages[at], at) ? at * ROOM + messages[at].steps!.indexOf(owner as Along) : -1;
+}
+
+state.moved = (was, is) => {
+  for (const spot of [from, to]) if (spot?.owner === was) spot.owner = is;
+  if (awake === was) awake = is;
+};
 
 const known = new WeakMap<object, { text: string; units: Unit[] }>();
-function unitsIn(message: Message): Unit[] {
+function unitsIn(message: Along | Message): Unit[] {
   const kept = known.get(message);
   if (kept?.text === message.text) return kept.units;
-  const units = message.role === "user" ? messageUnits(message.text) : answerUnits(message.text);
+  const units = "role" in message && message.role === "user" ? messageUnits(message.text) : answerUnits(message.text);
   known.set(message, { text: message.text, units });
   return units;
 }
 
 function ends(): { first: number; last: number; a: Spot; b: Spot } | null {
   if (!shown || !from || !to) return null;
-  const one = place(from);
-  const other = place(to);
+  const one = place(from.owner);
+  const other = place(to.owner);
   if (one < 0 || other < 0) return null;
   return one < other || (one === other && from.at <= to.at)
     ? { first: one, last: other, a: from, b: to }
@@ -54,7 +71,7 @@ export function rangeIn(owner: object): [from: number, to: number] | null {
   }
   const range = ends();
   if (!range) return null;
-  const at = state.current.messages.indexOf(owner as Message);
+  const at = place(owner);
   if (at < range.first || at > range.last) return null;
   return [at === range.first ? range.a.at : 0, at === range.last ? range.b.at : Infinity];
 }
@@ -64,11 +81,12 @@ export function selected(): string {
   const range = ends();
   if (!range) return "";
   const out: string[] = [];
-  for (let at = range.first; at <= range.last; at++) {
-    const message = state.current.messages[at];
-    const begin = at === range.first ? range.a.at : 0;
-    const end = at === range.last ? range.b.at : Infinity;
-    const part = joined(unitsIn(message).slice(begin, end + 1));
+  const texts = inView();
+  const last = texts.indexOf(range.b.owner as Message);
+  for (let at = texts.indexOf(range.a.owner as Message); at <= last; at++) {
+    const begin = texts[at] === range.a.owner ? range.a.at : 0;
+    const end = at === last ? range.b.at : Infinity;
+    const part = joined(unitsIn(texts[at]).slice(begin, end + 1));
     if (part) out.push(part);
   }
   return out.join("\n\n");
@@ -99,7 +117,7 @@ function begin(): void {
 
 export function pressOn(owner: object, at: number, { clickCount, modifiers }: Press): void {
   const spot = { owner, at };
-  if (modifiers.shift && from && place(from) >= 0) {
+  if (modifiers.shift && from && place(from.owner) >= 0) {
     since = Date.now();
     held = true;
     to = spot;
