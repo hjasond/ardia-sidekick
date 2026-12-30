@@ -49,7 +49,7 @@ export function Switch(props: { on: boolean }) {
   const off = isDark() ? "bg-foreground/14" : "bg-foreground/10";
   return (
     <div class={`relative shrink-0 w-[26px] h-[15px] rounded-full ${props.on ? blue() : off}`}>
-      <Animated class="absolute top-[1px] left-[1px] size-[13px] rounded-full bg-white border-[0.5px] border-[rgba(0,0,0,0.12)]" x={props.on ? 11 : 0} durationMs={130} easing="ease-out" />
+      <Animated class="absolute top-[1px] size-[13px] rounded-full bg-white border-[0.5px] border-[rgba(0,0,0,0.12)]" x={props.on ? 12 : 1} durationMs={130} easing="ease-out" />
     </div>
   );
 }
