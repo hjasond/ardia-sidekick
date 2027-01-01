@@ -128,8 +128,9 @@ To remove it, turn it off in Settings › Plugins and move the folder `~/.config
 - **Private windows stay private.** They have their own drawer, chats and list. Nothing there is written down, and it's all gone when
   you close the last one.
 - **Read the card before you allow it.** A web page can hide text that tries to trick a model. That's why you get asked. Allowing a site
-  counts for that chat only, and never for sending, buying, deleting and the like. If you'd rather see every step, turn on *Ask before every
-  step* in the settings.
+  counts for that chat only, and never for sending, buying, deleting and the like. A card that asks before opening a page can be answered with
+  *Always allow*, so browsing stops asking. *Always allow browsing* in the settings does the same, and turning it off brings those cards back.
+  If you'd rather see every step, turn on *Ask before every step* in the settings.
 
 ## Good to know
 

@@ -100,6 +100,13 @@ export function opens(to: To, { said, seen }: { said: string[]; seen: (url: stri
   return seen(to.url) || said.some((text) => named(text, to)) || plain(to, new Set(words(said.join(" "))));
 }
 
+// Opening, switching, going back, reloading, and a link that leads somewhere. Downloads and addresses that do something by being opened are not.
+export function browsing(ask: { action: string; step: Step; text: string; site: string; control: { to: string } }): boolean {
+  const urls = [ask.control.to, ...addresses(ask.text), ...addresses(ask.site)].filter((url) => /^https?:\/\//i.test(url));
+  if (ask.action === "open" || ask.action === "switch") return urls.every((url) => !acts(url));
+  return ask.step === "free" && (ask.action === "click" || ask.action === "other");
+}
+
 // The addresses in a text the AI was given. One it wrote itself doesn't count, also when an answer repeats it.
 export function addresses(text: string, given = ""): string[] {
   const mine = decoded(given);

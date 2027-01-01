@@ -17,6 +17,9 @@
 
 **Better**
 
+- A card that asks before opening a page offers *Always allow*. That, and *Always allow browsing* in the settings, lets pages, tabs and links
+  through without a card. Clicking, typing, sending, buying, downloading and the like are still asked. The setting starts off, and turning it
+  off brings the browsing cards back.
 - Far fewer Allow cards. Pages and links just open, and clicking and typing are asked once for each site in a chat. Sending, buying, deleting
   and the like are still asked every time. *Ask before every step* in the settings brings all the cards back.
 - The words of an answer fade in as they come, instead of popping up.

@@ -128,7 +128,10 @@ A chat with your own Claude Code beside the page, in Ardia's look. Codex and Ant
   - An address Claude made up opens only if it is short and in plain words, or a search on a well-known site. Otherwise a page could get it to
     put your words into an address. One from your message, a page it read or a web search opens as it is. Addresses that do something by
     being opened, such as unsubscribe or sign out, are asked.
-  - "Ask before every step" in the settings goes back to a card for everything you didn't name yourself.
+  - "Always allow" on a browsing card, and "Always allow browsing" in the settings, skip the card for opening, switching, going back, reloading
+    and links that lead somewhere. The setting is kept, starts off, and can be turned off again. Downloads and addresses that do something by
+    being opened, such as unsubscribe or sign out, still ask. Clicks, typing and last steps still ask.
+  - "Ask before every step" in the settings goes back to a card for everything you didn't name yourself, except browsing when that is always allowed.
   - Nothing happens if the page, the button or the tab changed while you decided.
   - It never fills in password, code, card, bank or ID boxes, or file pickers. That is checked in the code.
   - It can't act on other tabs, inside embedded frames, or on private, file and internal pages.

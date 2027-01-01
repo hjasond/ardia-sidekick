@@ -15,7 +15,7 @@ import { openaiLink } from "./openai";
 import type { Local } from "./openai";
 import { ASK, FOLDER, LineSplitter, claudeLink, inWords, lostSession, plainAnswer, promptFor, skillBlock, wantsPicture } from "./claude";
 import type { Call, Page, Sent, StreamEvent } from "./claude";
-import { addresses } from "./weigh";
+import { addresses, browsing } from "./weigh";
 import { codexLimits, codexLink } from "./codex";
 import type { Link, Wanted } from "./link";
 import { askLook, recallLook, resetTheme } from "./look";
@@ -110,6 +110,8 @@ type State = {
   cliHidden: boolean;
   // Asks before every click and text, also on sites you allowed.
   careful: boolean;
+  // Opens pages, switches tabs and follows links without a card.
+  alwaysBrowse: boolean;
   opened: { [key: string]: boolean };
   copied: number;
   shown: number;
@@ -210,6 +212,7 @@ const first: State = {
   keepChoices: null,
   cliHidden: false,
   careful: false,
+  alwaysBrowse: false,
   opened: {},
   copied: 0,
   shown: SHOWN,
@@ -553,11 +556,16 @@ export function choose(next: { provider?: Id; model?: string; effort?: string })
 }
 
 export function keepChoices(): void {
-  set("choices", { ...state.last, usual: state.usual, side: state.side, disabledSkills: state.disabledSkills, cliHidden: state.cliHidden, careful: state.careful }).catch(() => {});
+  set("choices", { ...state.last, usual: state.usual, side: state.side, disabledSkills: state.disabledSkills, cliHidden: state.cliHidden, careful: state.careful, alwaysBrowse: state.alwaysBrowse }).catch(() => {});
 }
 
 export function toggleCareful(): void {
   change({ careful: !state.careful });
+  keepChoices();
+}
+
+export function toggleAlwaysBrowse(): void {
+  change({ alwaysBrowse: !state.alwaysBrowse });
   keepChoices();
 }
 
@@ -971,10 +979,14 @@ function siteFor(run: Run): Site {
     ask: (ask) =>
       new Promise((resolve) => {
         const place = siteOf(ask.site), { sites } = knownIn(run.chat);
+        if (state.alwaysBrowse && browsing(ask)) return resolve(!over(run));
         if (!state.careful && (ask.step === "free" || (ask.step === "site" && sites.has(place)))) return resolve(!over(run));
         const answer = (yes: boolean, always = false) => {
           if (run.asking?.answer !== answer) return;
-          if (yes && always && ask.step === "site" && place) sites.add(place);
+          if (yes && always && browsing(ask)) {
+            state.alwaysBrowse = true;
+            keepChoices();
+          } else if (yes && always && ask.step === "site" && place) sites.add(place);
           run.reply.waited = (run.reply.waited ?? 0) + Date.now() - run.asking.at;
           run.asking = null;
           resolve(yes && !over(run));
@@ -1525,6 +1537,7 @@ export async function start(): Promise<void> {
   state.side = kept.side !== false;
   state.cliHidden = kept.cliHidden === true;
   state.careful = kept.careful === true;
+  state.alwaysBrowse = kept.alwaysBrowse === true;
   state.disabledSkills = Object.fromEntries(Object.entries(fields(kept.disabledSkills)).filter((one): one is [string, true] => one[1] === true));
   state.last = pickIn(kept) ?? state.last;
   state.usual = pickIn(kept.usual);
