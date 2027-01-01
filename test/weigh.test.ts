@@ -191,5 +191,43 @@ ok("the settings have it, off", said(Settings({ wide: true })).includes("Ask bef
 chat.toggleCareful();
 await wait(20);
 ok("and it is kept", state.careful && JSON.parse(G.__kv.choices).careful === true, G.__kv.choices);
+chat.toggleCareful();
+await wait(20);
+
+// Always allow browsing: only opening, switching and following links, never clicks or last steps.
+await start("open a page");
+got = await step("open_tabs", { urls: [odd] }, false);
+ok("a browsing card offers Always allow", got.card.includes("Always allow") && !got.card.includes("on this site") && got.bad, got);
+got = await step("open_tabs", { urls: [odd] }, true, true);
+ok("Always allow opens it and is kept", !got.bad && state.alwaysBrowse === true && JSON.parse(G.__kv.choices).alwaysBrowse === true, [got, G.__kv.choices]);
+ok("later browsing doesn't ask", !(await step("open_tabs", { urls: [odd] })).card && !(await step("open_tabs", { urls: [link] })).card);
+label = "Menu";
+got = await step("click", { ref: 1 }, false);
+ok("a click still asks, without Always allow", !!got.card && !got.card.includes("Always allow") && got.bad, got);
+label = "Place order";
+got = await step("click", { ref: 1 }, false);
+ok("a last step still asks", !!got.card && !got.card.includes("Always allow") && got.bad, got);
+label = "Menu";
+got = await step("open_tabs", { urls: ["https://example.com/setup.dmg"] }, false);
+ok("a download still asks", !!got.card && !got.card.includes("Always allow") && got.bad, got);
+got = await step("open_tabs", { urls: ["https://news.example/unsubscribe?id=1"] }, false);
+ok("an address that does something still asks", !!got.card && !got.card.includes("Always allow") && got.bad, got);
+state.careful = true;
+got = await step("click", { ref: 1 }, false);
+ok("asking before every step still asks for a click", !!got.card && got.bad, got);
+ok("but browsing still doesn't", !(await step("open_tabs", { urls: ["https://github.com/issues"] })).card);
+state.careful = false;
+ok("the settings show always allow browsing, on", said(Settings({ wide: true })).includes("Always allow browsing") && state.alwaysBrowse);
+chat.toggleAlwaysBrowse();
+await wait(20);
+ok("turning it off is kept", !state.alwaysBrowse && JSON.parse(G.__kv.choices).alwaysBrowse === false, G.__kv.choices);
+ok("and browsing asks again", !!(await step("open_tabs", { urls: [odd] }, false)).card);
+chat.toggleAlwaysBrowse();
+await wait(20);
+ok("turning it on from the settings skips browsing", state.alwaysBrowse && !(await step("open_tabs", { urls: [odd] })).card);
+chat.toggleAlwaysBrowse();
+chat.stop();
+
+ok("always allow browsing starts off", !state.alwaysBrowse && said(Settings({ wide: true })).includes("Always allow browsing"));
 console.log(bad ? `${bad} FAILED` : "all passed");
 process.exit(0);

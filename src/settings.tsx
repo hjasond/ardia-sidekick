@@ -6,7 +6,7 @@ import { dark as isDark } from "./look";
 import { check, flip, forgetCustom, isShown, keyOf, setUp, showSettings, signIn, signedIn, stopSigning, turn } from "./accounts";
 import { carried, fallbackModel, forgetKey, isSaved, keyOf as readKey, keyedServer, listModels, read as readEndpoint, save as saveEndpoint, saveEffort, serverOf } from "./endpoint";
 import { after } from "./after";
-import { change, choose, effortOf, modelOf, onChatPage, setUsual, state, toggleCareful, toggleSkill } from "./chat";
+import { change, choose, effortOf, modelOf, onChatPage, setUsual, state, toggleAlwaysBrowse, toggleCareful, toggleSkill } from "./chat";
 import { CLI_OFF, cli, watchCli } from "./drive";
 import { Choice, Choices, Field, Group, Header, Note, PopUp, PushButton, Row, Switch, blue } from "./form";
 import { logoOf } from "./logos";
@@ -485,7 +485,10 @@ export function Settings(props: { wide?: boolean }) {
           {on.length ? <NewChats on={on} /> : null}
           <Header text="On websites" />
           <Group>
-            <Row first title="Ask before every step" note="Off, pages and links just open, and a card asks once for each site before it clicks or types there. Sending, buying, deleting and the like are always asked." onPress={toggleCareful}>
+            <Row first title="Always allow browsing" note="On, opening pages, switching tabs and following links never ask. Clicking, typing, sending, buying, deleting and the like still do." onPress={toggleAlwaysBrowse}>
+              <Switch on={state.alwaysBrowse} />
+            </Row>
+            <Row title="Ask before every step" note="Off, pages and links just open, and a card asks once for each site before it clicks or types there. Sending, buying, deleting and the like are always asked." onPress={toggleCareful}>
               <Switch on={state.careful} />
             </Row>
           </Group>

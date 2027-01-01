@@ -3,6 +3,7 @@ import type { ViewContext } from "ardia/ui";
 import { Animated, Canvas, Favicon, Icon, NativeSlot, ScrollView, TextInput } from "ardia/widgets";
 import { writeText } from "ardia/clipboard";
 import { question } from "./act";
+import { browsing } from "./weigh";
 import { after } from "./after";
 import { dark as isDark } from "./look";
 import { menuModels } from "./accounts";
@@ -847,7 +848,8 @@ export function Permission(props: { live: boolean; letters?: number }) {
   const decide = (yes: boolean, always = false) => {
     if (Date.now() - ask.at > SETTLE) ask.answer(yes, always);
   };
-  // A last step is asked every time, so there it isn't offered.
+  // A last step is asked every time, so there it isn't offered. Browsing can be allowed for good.
+  const going = browsing(ask);
   const lasts = ask.step === "site" && !state.careful;
   const button = (text: string, strong: boolean, onPress: () => void) => (
     <div
@@ -886,7 +888,7 @@ export function Permission(props: { live: boolean; letters?: number }) {
             {button("Don’t allow", false, () => decide(false))}
             {button(lasts ? "Allow once" : "Allow", !lasts, () => decide(true))}
           </div>
-          {lasts ? <div class="flex flex-row w-full mt-[8px]">{button("Allow on this site", true, () => decide(true, true))}</div> : null}
+          {going ? <div class="flex flex-row w-full mt-[8px]">{button("Always allow", true, () => decide(true, true))}</div> : lasts ? <div class="flex flex-row w-full mt-[8px]">{button("Allow on this site", true, () => decide(true, true))}</div> : null}
         </div>
       </div>
     </div>
